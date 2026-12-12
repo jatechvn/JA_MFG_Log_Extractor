@@ -23,8 +23,17 @@ from module.cli_ui import (
 )
 from module.console_style import Color
 from module.extract_basic import extract_chassis_vpd, extract_fw, extract_vpd
+from module.extract_chassis_2u12 import (
+    CHASSIS_2U12_PART_NUMBERS,
+    CHASSIS_2U12_REPORT_NAME,
+    check_is_chassis_2u12,
+    detect_chassis_2u12_pn,
+    extract_chassis_2u12_vpd,
+    extract_chassis_2u12_logs,
+)
 from module.extract_chassis_5u import (
     check_is_chassis_5u_dell,
+    detect_chassis_5u_pn,
     find_chassis_5u_fw_step_dir,
     extract_chassis_5u_midplane_validation,
     strip_5u_log_code,
@@ -33,6 +42,20 @@ from module.extract_chassis_5u import (
     extract_7pntn_fan_vpd,
     extract_7pntn_customer_validation,
     extract_chassis_5u_dell_logs,
+)
+from module.extract_fan_5u import (
+    FAN_5U_11JVX_PART_NUMBER,
+    FAN_5U_REPORT_NAME,
+    check_is_fan_5u_11jvx,
+    extract_fan_5u_11jvx_logs,
+)
+from module.extract_iom_6ghwj import (
+    IOM_6GHWJ_PART_NUMBER,
+    IOM_6GHWJ_REPORT_NAME,
+    check_is_iom_6ghwj,
+    detect_iom_6ghwj_controller_from_vpd,
+    extract_iom_6ghwj_vpd49,
+    extract_iom_6ghwj_logs,
 )
 from module.extract_juno import extract_chassis_4u_logs
 from module.extract_p61070 import (
@@ -161,7 +184,7 @@ from module.reporting import (
 
 APP_NAME = "JA_MFG_Log_Extractor"
 APP_TITLE = "CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS)"
-APP_VERSION = "1.8.3"
+APP_VERSION = "1.8.4"
 APP_BUILD = "0"
 
 # Enable ANSI escape sequences on Windows console
@@ -351,7 +374,9 @@ def run_cycle_time_analysis(batch_items, output_csv_path=None, diagnose=False):
                 first_sn = sns[0] if sns else (target_sn or "")
                 unit_type = (
                     "Chassis 4U" if first_sn.startswith("FVB") else
-                    ("Chassis 5U" if ("W47DG" in logical_root or "5U_Dell" in logical_root or "5U84" in logical_root or str(meta.get("part_number", "")).strip().upper() in ("W47DG", "7PNTN")) else
+                    ("Fan 5U" if check_is_fan_5u_11jvx(tr_dir, logical_name, meta.get("part_number", "")) else
+                     ("Chassis 5U" if ("W47DG" in logical_root or "5U_Dell" in logical_root or "5U84" in logical_root or "F8JVR" in logical_root or str(meta.get("part_number", "")).strip().upper() in ("W47DG", "7PNTN", "F8JVR")) else
+                     ("Chas 2U12" if check_is_chassis_2u12(tr_dir, logical_name, meta.get("part_number", "")) else
                      ("Chassis" if first_sn.startswith("SGF") else
                       ("PSU" if first_sn.startswith("PM") else
                        ("Chas S1H41" if check_is_s1h41(logical_name, meta.get("part_number", "")) else
@@ -360,7 +385,8 @@ def run_cycle_time_analysis(batch_items, output_csv_path=None, diagnose=False):
                           ("Chas S1H47" if check_is_s1h47(logical_name, meta.get("part_number", "")) else
                            ("Chas S1H48" if check_is_s1h48(logical_name, meta.get("part_number", "")) else
                             ("Chas S3T80" if check_is_s3t80(logical_name, meta.get("part_number", "")) else
-                             ("IO P61070" if check_is_p61070(logical_name, meta.get("part_number", "")) else "IO"))))))))))
+                             ("IO P61070" if check_is_p61070(logical_name, meta.get("part_number", "")) else
+                              ("IOM 6GHWJ" if check_is_iom_6ghwj(tr_dir, logical_name, meta.get("part_number", "")) else "IO")))))))))))))
                 )
                 print(f"\n  {Color.BRIGHT_CYAN}● Log Unit:{Color.RESET} {Color.WHITE}{logical_name}{Color.RESET}")
                 print(f"    ├─ {Color.GRAY}SN / Part Number :{Color.RESET} {Color.BOLD}{sn_disp}{Color.RESET} (PN: {meta['part_number']})")

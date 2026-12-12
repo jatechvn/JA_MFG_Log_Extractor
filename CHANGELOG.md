@@ -7,6 +7,31 @@ và tuân thủ chuẩn [Semantic Versioning](https://semver.org/lang/vi/).
 
 ---
 
+## [v1.8.4] - 2026-12-12
+
+### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)
+- **Hỗ trợ Dell 5U84 Chassis (`F8JVR`)**:
+  - Thêm logic nhận diện và bóc tách `PN F8JVR` (`ASSY,CHAS,RKMNT,5U84NPCM`) trong [module/extract_chassis_5u.py](module/extract_chassis_5u.py).
+  - Xuất `FW.txt` (36 dòng: 27 dòng Step 07 + 8 dòng `gncli exp:0..7 set_ebodvpd 2 <wwn>`) và `VPD.txt` (290 dòng: VPD 16/18, 8 khối Canister VPD 48, 5 khối `set_midplanevpd`, 15 trường Customer VPD 18, 5 khối Fan VPD 122–126 kèm fallback `enc_logs/*gem_info.log`).
+- **Hỗ trợ Dell Fan 5U (`11JVX`)**:
+  - Thêm module [module/extract_fan_5u.py](module/extract_fan_5u.py) hỗ trợ nhận diện `PN 11JVX`, tự động tách 5 SN quạt (`fan0..fan4`) khi quét batch và xuất `FW_VPD.txt` (28 dòng) cho từng quạt kèm kiểm tra chéo Step 07.
+- **Hỗ trợ Dell Chassis 2U12 (`G1JNY` / `WTK5R`)**:
+  - Thêm module [module/extract_chassis_2u12.py](module/extract_chassis_2u12.py) bóc tách `FW_VPD.txt` (129 dòng với CRLF cuối file) từ Step 07 `vpd_validation` kèm đối chiếu `serial_number`.
+- **Hỗ trợ Dell Controller IOM (`6GHWJ` / `XR0PC`)**:
+  - Thêm module [module/extract_iom_6ghwj.py](module/extract_iom_6ghwj.py) bóc tách `FW_VPD.txt` (148 dòng) từ Step 02 (`sg2`/`sg3` -> `ctrla`/`ctrlb` + `FW match`) và Step 07 (`VPD 49` + `Checking <ctrl> customer VPD`).
+- **Cập nhật Chuẩn FAIR Rev D cho HPE MSA `S1H41-62001`**:
+  - Cập nhật [module/extract_s1h41.py](module/extract_s1h41.py) sang 7 lệnh Section 4 (`show firmware-bundles` Step 62, `# show fru detail`, `# show fru secrets detail` với 10 trường Midplane Information, `Speed(A)` trống khi Disconnected).
+
+### 🧪 Kiểm thử Tự động & Chất lượng (Testing & Quality)
+- **Mở rộng Bộ Kiểm Thử (93 Unit Tests Pass)**:
+  - Bổ sung [tests/test_f8jvr_reports.py](tests/test_f8jvr_reports.py) (5 tests), [tests/test_fan_5u_11jvx.py](tests/test_fan_5u_11jvx.py) (4 tests), [tests/test_chassis_2u12_g1jny.py](tests/test_chassis_2u12_g1jny.py) (5 tests), [tests/test_iom_6ghwj_reports.py](tests/test_iom_6ghwj_reports.py) (4 tests), và cập nhật [tests/test_s1h41_reports.py](tests/test_s1h41_reports.py).
+  - Toàn bộ 93 unit tests đều vượt qua (100% byte-for-byte SHA256 verified) đối chiếu mẫu chuẩn và các ca hồi quy cũ.
+
+### 📦 Phát hành
+- Đồng bộ phiên bản `v1.8.4` trên toàn bộ mã nguồn, launcher, tài liệu hướng dẫn và bản đóng gói phát hành `dist/`.
+
+---
+
 ## [v1.8.3] - 2026-11-28
 
 ### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)

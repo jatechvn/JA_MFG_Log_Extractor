@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -65,7 +66,7 @@ def _sample_s1h41_payloads(
     host_a="HPE00C0FF000000A",
     host_b="HPE00C0FF000000B",
 ):
-    """Create consistent synthetic S1H41-62001 payloads covering all 6 MSA commands."""
+    """Create consistent synthetic S1H41-62001 Rev D payloads covering all 7 MSA commands."""
     status = lambda ts: [{
         "object-name": "status",
         "response-type": "Success",
@@ -74,41 +75,17 @@ def _sample_s1h41_payloads(
         "time-stamp": ts,
     }]
 
-    fw_bundles_stale = {
-        "firmware-bundles": [
-            {
-                "object-name": "firmware-bundle",
-                "bundle-version": "IN300R007",
-                "build-date": "2025-07-30T16:48:42Z",
-                "status": "Active/Default",
-                "health": "OK",
-                "health-reason": "",
-                "health-recommendation": "",
-            },
-            {
-                "object-name": "firmware-bundle",
-                "bundle-version": "IN300M004e",
-                "build-date": "2024-09-22T13:00:30Z",
-                "status": "Available",
-                "health": "OK",
-                "health-reason": "",
-                "health-recommendation": "",
-            },
-        ],
-        "status": status("2026-11-06 11:29:22"),
-    }
-
-    fw_bundles_all_final = {
+    fw_bundles_cmd = {
         "firmware-bundles": [{
             "object-name": "firmware-bundle",
             "bundle-version": "IN300R007",
             "build-date": "2025-07-30T16:48:42Z",
-            "status": "Active/Default",
+            "status": "Active",
             "health": "OK",
             "health-reason": "",
             "health-recommendation": "",
         }],
-        "status": status("2026-11-06 11:34:05"),
+        "status": status("2026-11-06 12:02:50"),
     }
 
     sys_obj = {
@@ -285,6 +262,23 @@ def _sample_s1h41_payloads(
     frus_cmd = {
         "enclosure-sku": sku_list,
         "enclosure-fru": [fru_midplane, fru_a, fru_b, fru_psu_l, fru_psu_r],
+        "status": status("2026-11-06 12:02:51"),
+    }
+
+    frus_secrets_cmd = {
+        "enclosure-fru-secrets": [{
+            "object-name": "fru-secrets",
+            "fru-oui": "000E7F",
+            "fru-revlevel": "2.1",
+            "fru-supplierpn": "60-00000603-00-01",
+            "fru-suppliersn": "BAFVN2630836223",
+            "fru-tlapn": "S1H41A",
+            "fru-tlasn": chassis_sn,
+            "fru-oempn": "P62783-001",
+            "fru-oemsn": chassis_sn,
+            "fru-vendorid": "HPE",
+            "fru-productid": "MSA 2070 FC",
+        }],
         "status": status("2026-11-06 12:02:51"),
     }
 
@@ -585,11 +579,11 @@ def _sample_s1h41_payloads(
     }
 
     return {
-        "fw_bundles_stale": fw_bundles_stale,
-        "show firmware-bundles all": fw_bundles_all_final,
+        "show firmware-bundles": fw_bundles_cmd,
         "show system": system_cmd,
         "show license": license_cmd,
         "show frus detail": frus_cmd,
+        "show frus secrets": frus_secrets_cmd,
         "show configuration": config_cmd,
         "stale_certs": stale_certs,
         "fresh_certs": fresh_certs,
@@ -601,15 +595,12 @@ def _write_synthetic_s1h41_unit(
     payloads,
     *,
     mfg_as_xml_only=False,
-    include_step57=True,
-    include_step55=True,
+    use_fru_secrets_xml_alias=False,
 ):
-    """Create a synthetic CTP test directory for S1H41-62001."""
+    """Create a synthetic CTP test directory for S1H41-62001 Rev D (Step 58 + Step 62 only)."""
     unit_dir = Path(root_dir) / "rbod_fin2_test_uut0_S1H41-62001_1VAD4ZB004_20261106-170516"
     job_dir = unit_dir / "job-2026-11-06T17.05-a4f9a5d"
     tr_dir = job_dir / "test-results"
-    step55 = tr_dir / "55-_CTP_testcases_mfg-test_restore_default.py_RestoreDefault.test_restore_default_factory_firmware_-e630"
-    step57 = tr_dir / "57-_CTP_testcases_mfg-test_rbod_rfwd_test.py_RbodRFWDTest.test_rbod_rfwd_-e630"
     step58 = tr_dir / "58-_CTP_testcases_mfg-test_restore_default.py_RestoreDefault.test_restore_defaults_factory_remove_certs_-e630"
     step62 = tr_dir / "62-_CTP_testcases_mfg-test_rbod_test_mfg_default.py_Rbod_mfg_restore_default_test.test_mfg_restore_default_setting_-e630"
 
@@ -630,21 +621,8 @@ def _write_synthetic_s1h41_unit(
         '{"time": 8050.0, "pass": 64, "failures": 0, "errors": 0, "skip": 0, "total": 64}',
     )
 
-    if include_step55:
-        step55_text = "\n".join([
-            '2026-11-06 18:40:47|DEBUG|Bytes read: b\'<RESPONSE VERSION="L100" REQUEST="show firmware-bundles all">\\n<broken>\'</RESPONSE>',
-            _build_xml_response("show firmware-bundles all", payloads["fw_bundles_stale"]),
-        ])
-        _write_text(step55 / "debug.log", step55_text + "\n")
-
-    if include_step57:
-        step57_text = "\n\n".join([
-            _build_xml_response("show firmware-bundles all", payloads["fw_bundles_stale"]),
-            _build_xml_response("show firmware-bundles all", payloads["show firmware-bundles all"]),
-        ])
-        _write_text(step57 / "debug.log", step57_text + "\n")
-
     cert_log_text = "\n\n".join([
+        '2026-11-06 18:44:40|DEBUG|Bytes read: b\'<RESPONSE VERSION="L100" REQUEST="show certificates">\\n<broken>\'',
         "2026-11-06 18:44:50|DEBUG|Bytes read:\n" + _build_xml_response("show certificates", payloads["stale_certs"]),
         "2026-11-06 18:58:09|DEBUG|Bytes read:\n" + _build_xml_response("show certificates", payloads["fresh_certs"]),
     ])
@@ -653,14 +631,18 @@ def _write_synthetic_s1h41_unit(
     mfg_chunks = []
     for cmd in s1h41.S1H41_MFG_COMMANDS:
         if mfg_as_xml_only:
-            mfg_chunks.append(_build_xml_response(cmd, payloads[cmd]))
+            req_name = "show fru secrets" if (use_fru_secrets_xml_alias and cmd == "show frus secrets") else cmd
+            mfg_chunks.append(
+                f'2026-11-06 19:13:40|DEBUG|Bytes read: b\'<RESPONSE VERSION="L100" REQUEST="{req_name}">\\n<truncated>\''
+            )
+            mfg_chunks.append(_build_xml_response(req_name, payloads[cmd]))
         else:
             mfg_chunks.append(
                 f"2026-11-06 19:13:45|DEBUG   |MainThread  |avocado.test|rbod_test_mfg_default.py|0088|{cmd}:\n"
                 f"{repr(payloads[cmd])}"
             )
     _write_text(step62 / "debug.log", "\n".join(mfg_chunks) + "\n")
-    return unit_dir, step55 / "debug.log", step57 / "debug.log", step58 / "debug.log", step62 / "debug.log"
+    return unit_dir, step58 / "debug.log", step62 / "debug.log"
 
 
 class S1H41ReportsTest(unittest.TestCase):
@@ -701,33 +683,25 @@ class S1H41ReportsTest(unittest.TestCase):
             "RPC73",
         )
 
-    def test_fw_bundles_all_selection_and_step55_fallback(self):
+    def test_firmware_bundles_and_fru_secrets_without_step57_or_step55(self):
         payloads = _sample_s1h41_payloads()
         with _long_temp_dir() as tmp:
-            unit_dir, _, _, _, _ = _write_synthetic_s1h41_unit(tmp, payloads, include_step57=True, include_step55=True)
+            unit_dir, _, step62_log = _write_synthetic_s1h41_unit(tmp, payloads)
             tr_dir = unit_dir / "job-2026-11-06T17.05-a4f9a5d" / "test-results"
-            chosen_log = s1h41.find_s1h41_fw_bundles_all_log(str(tr_dir))
-            self.assertIn("57-", chosen_log)
-            parsed = s1h41.parse_s1h41_fw_bundles_all(chosen_log)
-            self.assertEqual(len(parsed["firmware-bundles"]), 1)
-            self.assertEqual(parsed["firmware-bundles"][0]["status"], "Active/Default")
-            self.assertIn("2026-11-06 11:34:05", parsed["status"][0]["response"])
-
-        with _long_temp_dir() as tmp_fb:
-            unit_dir, _, _, _, _ = _write_synthetic_s1h41_unit(tmp_fb, payloads, include_step57=False, include_step55=True)
-            tr_dir = unit_dir / "job-2026-11-06T17.05-a4f9a5d" / "test-results"
-            chosen_log = s1h41.find_s1h41_fw_bundles_all_log(str(tr_dir))
-            self.assertIn("55-", chosen_log)
-            parsed = s1h41.parse_s1h41_fw_bundles_all(chosen_log)
-            self.assertEqual(parsed["firmware-bundles"][0]["status"], "Active/Default")
-            self.assertIn("2026-11-06 11:29:22", parsed["status"][0]["response"])
+            chosen_log = s1h41.find_s1h41_mfg_default_log(str(tr_dir))
+            self.assertEqual(Path(chosen_log), step62_log)
+            parsed = s1h41.parse_s1h41_mfg_default_commands(chosen_log)
+            self.assertEqual(len(parsed), 6)
+            self.assertEqual(parsed["show firmware-bundles"]["firmware-bundles"][0]["status"], "Active")
+            self.assertEqual(parsed["show firmware-bundles"]["firmware-bundles"][0]["bundle-version"], "IN300R007")
+            self.assertIn("2026-11-06 12:02:50", parsed["show firmware-bundles"]["status"][0]["response"])
+            self.assertEqual(parsed["show frus secrets"]["enclosure-fru-secrets"][0]["fru-tlasn"], "1VAD4ZB004")
 
     def test_certificates_picks_last_post_reset_xml_and_keeps_both_controllers(self):
         payloads = _sample_s1h41_payloads()
         with _long_temp_dir() as tmp:
-            unit_dir, _, _, step58_log, step62_log = _write_synthetic_s1h41_unit(tmp, payloads)
+            _, step58_log, step62_log = _write_synthetic_s1h41_unit(tmp, payloads)
             raw = s1h41.parse_s1h41_mfg_default_commands(str(step62_log))
-            raw["show firmware-bundles all"] = payloads["show firmware-bundles all"]
             raw["show certificates"] = s1h41.parse_s1h41_certificates(str(step58_log))
 
         prepared = s1h41.prepare_s1h41_data(raw, "1VAD4ZB004")
@@ -737,27 +711,37 @@ class S1H41ReportsTest(unittest.TestCase):
         self.assertEqual(certs[1]["certificate-valid-from"], "Nov  6 11:40:00 2026 GMT")
         self.assertIn("2026-11-06 11:47:08", prepared["show certificates"]["status"][0]["response"])
 
-    def test_mfg_default_dict_and_xml_fallback(self):
+    def test_mfg_default_dict_and_xml_fallback_with_fru_secrets_alias(self):
         payloads = _sample_s1h41_payloads()
-        with _long_temp_dir() as tmp_dict, _long_temp_dir() as tmp_xml:
-            _, _, _, _, dict_log = _write_synthetic_s1h41_unit(tmp_dict, payloads, mfg_as_xml_only=False)
-            _, _, _, _, xml_log = _write_synthetic_s1h41_unit(tmp_xml, payloads, mfg_as_xml_only=True)
+        with _long_temp_dir() as tmp_dict, _long_temp_dir() as tmp_xml, _long_temp_dir() as tmp_alias:
+            _, _, dict_log = _write_synthetic_s1h41_unit(tmp_dict, payloads, mfg_as_xml_only=False)
+            _, _, xml_log = _write_synthetic_s1h41_unit(tmp_xml, payloads, mfg_as_xml_only=True)
+            _, _, alias_log = _write_synthetic_s1h41_unit(
+                tmp_alias,
+                payloads,
+                mfg_as_xml_only=True,
+                use_fru_secrets_xml_alias=True,
+            )
             parsed_dict = s1h41.parse_s1h41_mfg_default_commands(str(dict_log))
             parsed_xml = s1h41.parse_s1h41_mfg_default_commands(str(xml_log))
+            parsed_alias = s1h41.parse_s1h41_mfg_default_commands(str(alias_log))
 
         for cmd in s1h41.S1H41_MFG_COMMANDS:
             self.assertEqual(parsed_xml[cmd]["status"][0]["response"], parsed_dict[cmd]["status"][0]["response"])
+            self.assertEqual(parsed_alias[cmd]["status"][0]["response"], parsed_dict[cmd]["status"][0]["response"])
         self.assertEqual(len(parsed_xml["show configuration"]["port"]), 8)
         self.assertEqual(len(parsed_xml["show configuration"]["versions"]), 2)
         self.assertEqual(parsed_xml["show license"]["license"][0]["license-serial-number"], "836223")
+        self.assertEqual(parsed_alias["show frus secrets"]["enclosure-fru-secrets"][0]["fru-oempn"], "P62783-001")
 
     def test_target_sn_validation_and_contradiction_rejection(self):
         payloads = _sample_s1h41_payloads()
         raw = {
-            "show firmware-bundles all": payloads["show firmware-bundles all"],
+            "show firmware-bundles": payloads["show firmware-bundles"],
             "show system": payloads["show system"],
             "show license": payloads["show license"],
             "show frus detail": payloads["show frus detail"],
+            "show frus secrets": payloads["show frus secrets"],
             "show configuration": payloads["show configuration"],
             "show certificates": payloads["fresh_certs"],
         }
@@ -784,13 +768,39 @@ class S1H41ReportsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "enclosures"):
             s1h41.validate_s1h41_target_sn(raw_bad_enc, "1VAD4ZB004")
 
+        bad_sec_tla = _sample_s1h41_payloads()
+        bad_sec_tla["show frus secrets"]["enclosure-fru-secrets"][0]["fru-tlasn"] = "OTHER_TLA"
+        raw_bad_sec_tla = {**raw, "show frus secrets": bad_sec_tla["show frus secrets"]}
+        with self.assertRaisesRegex(ValueError, "fru-tlasn"):
+            s1h41.validate_s1h41_target_sn(raw_bad_sec_tla, "1VAD4ZB004")
+
+        bad_sec_oem = _sample_s1h41_payloads()
+        bad_sec_oem["show frus secrets"]["enclosure-fru-secrets"][0]["fru-oemsn"] = "OTHER_OEM"
+        raw_bad_sec_oem = {**raw, "show frus secrets": bad_sec_oem["show frus secrets"]}
+        with self.assertRaisesRegex(ValueError, "fru-oemsn"):
+            s1h41.validate_s1h41_target_sn(raw_bad_sec_oem, "1VAD4ZB004")
+
+        empty_sec = _sample_s1h41_payloads()
+        empty_sec["show frus secrets"]["enclosure-fru-secrets"] = []
+        raw_empty_sec = {**raw, "show frus secrets": empty_sec["show frus secrets"]}
+        with self.assertRaisesRegex(ValueError, "enclosure-fru-secrets"):
+            s1h41.prepare_s1h41_data(raw_empty_sec, "1VAD4ZB004")
+
     def test_two_column_tables_and_full_chassis_sections(self):
         payloads = _sample_s1h41_payloads()
+        # Make port B4 disconnected to verify Speed(A) is blank while Speed(C) stays Auto
+        payloads["show configuration"]["port"][-1].update({
+            "status": "Disconnected",
+            "actual-speed": "N/A",
+            "configured-speed": "Auto",
+            "health": "N/A",
+        })
         raw = {
-            "show firmware-bundles all": payloads["show firmware-bundles all"],
+            "show firmware-bundles": payloads["show firmware-bundles"],
             "show system": payloads["show system"],
             "show license": payloads["show license"],
             "show frus detail": payloads["show frus detail"],
+            "show frus secrets": payloads["show frus secrets"],
             "show configuration": payloads["show configuration"],
             "show certificates": payloads["fresh_certs"],
         }
@@ -799,14 +809,14 @@ class S1H41ReportsTest(unittest.TestCase):
         raw_text = "".join(s1h41.render_s1h41_raw_report(prepared, "1VAD4ZB004"))
 
         for expected in (
-            "# show firmware-bundles all",
-            "Active/Default",
+            "# show firmware-bundles",
+            "Active",
             "# show system",
             "Midplane Serial Number: 1VAD4ZB004",
             "# show license",
             "Licensing Serial Number: 836223",
             "VSS Expires: Never",
-            "# show frus detail",
+            "# show fru detail",
             "Part Number: S1H41A",
             "CHASSIS_MIDPLANE",
             "1VAD4YB00P",
@@ -814,6 +824,15 @@ class S1H41ReportsTest(unittest.TestCase):
             "Configuration SN: 1VAD4ZB004",
             "Original SN: PMF1104029P5YJT",
             "Original PN: 1104029-05",
+            "# show fru secrets detail",
+            "Midplane Information",
+            "FRU ID OUI: 000E7F",
+            "Supplier Part Number: 60-00000603-00-01",
+            "Supplier Serial Number: BAFVN2630836223",
+            "Top Level Assembly Serial Number: 1VAD4ZB004",
+            "OEM Part Number: P62783-001",
+            "OEM Serial Number: 1VAD4ZB004",
+            "SCSI Product ID: MSA 2070 FC",
             "# show configuration",
             "Controller ID: A",
             "Controller ID: B",
@@ -827,6 +846,7 @@ class S1H41ReportsTest(unittest.TestCase):
             "Speed(C)",
             "A1",
             "B4",
+            "Disconnected",
             "Not Present",
             "500C0FF08362233C",
             "2U12-12Gv3",
@@ -838,8 +858,14 @@ class S1H41ReportsTest(unittest.TestCase):
         ):
             self.assertIn(expected, cli_text)
 
+        self.assertNotIn("# show firmware-bundles all", cli_text)
+        self.assertNotIn("# show frus detail", cli_text)
+        self.assertNotIn("# show advanced-settings", cli_text)
         self.assertNotIn("Rates may vary", cli_text)
         self.assertNotIn("Oct 14", cli_text)
+
+        b4_line = next(line for line in cli_text.splitlines() if line.startswith("B4 "))
+        self.assertRegex(b4_line, r"Disconnected\s+Auto\s+N/A$")
 
         gem_line = next(line for line in cli_text.splitlines() if line.startswith("GEM Version:"))
         gem_val = "usm-rss_sbbsas_24g_loki_hpe-v6.x_lite-r2025.07.0_rc1_rel_57"
@@ -848,52 +874,62 @@ class S1H41ReportsTest(unittest.TestCase):
         psu_sn_line = next(line for line in cli_text.splitlines() if line.startswith("Power Supply Serial Number:"))
         self.assertIn("PMF1104029P5YJT    PMF1104029P5YH4", psu_sn_line)
 
+        self.assertIn(
+            "- **Commands**: 7 (`show firmware-bundles`, `show system`, `show license`, `show frus detail`, `show frus secrets`, `show configuration`, `show certificates`)",
+            raw_text,
+        )
+        self.assertIn("## `# show firmware-bundles`", raw_text)
+        self.assertIn("## `# show frus secrets`", raw_text)
         self.assertIn("### Versions (Controller A vs Controller B)", raw_text)
         self.assertIn(f"| `gem-version` | {gem_val} | {gem_val} |", raw_text)
         self.assertIn("### PSU Versions (PSU 1 vs PSU 2)", raw_text)
         self.assertIn("| `psu-serial-number` | PMF1104029P5YJT | PMF1104029P5YH4 |", raw_text)
 
-    def test_fail_before_write_and_end_to_end_golden_compare(self):
+    def test_fail_before_write_and_end_to_end_golden_and_zip_compare(self):
         payloads = _sample_s1h41_payloads()
 
         with _long_temp_dir() as tmp:
-            unit_dir, _, step57_log, step58_log, step62_log = _write_synthetic_s1h41_unit(tmp, payloads)
+            unit_dir, step58_log, _ = _write_synthetic_s1h41_unit(tmp, payloads)
             out_dir = Path(tmp) / "out"
-
-            # Missing certificates fails before write
             _write_text(step58_log, "no cert xml\n")
             with self.assertRaisesRegex(ValueError, "show certificates"):
                 app.process_single_extraction(str(unit_dir), "1VAD4ZB004", str(out_dir), quiet=True)
             self.assertFalse((out_dir / "1VAD4ZB004").exists())
 
-        with _long_temp_dir() as tmp2:
-            unit_dir, step55_log, step57_log, _, _ = _write_synthetic_s1h41_unit(tmp2, payloads)
-            out_dir = Path(tmp2) / "out"
-            _write_text(step55_log, "no bundle xml\n")
-            _write_text(step57_log, "no bundle xml\n")
-            with self.assertRaisesRegex(ValueError, "show firmware-bundles all"):
-                app.process_single_extraction(str(unit_dir), "1VAD4ZB004", str(out_dir), quiet=True)
-            self.assertFalse((out_dir / "1VAD4ZB004").exists())
-
-        with _long_temp_dir() as tmp3:
-            unit_dir, _, _, _, step62_log = _write_synthetic_s1h41_unit(tmp3, payloads)
-            out_dir = Path(tmp3) / "out"
-            txt62 = Path(app.to_long_path(str(step62_log))).read_text(encoding="utf-8")
-            _write_text(step62_log, txt62.replace("show license:", "show skipped:"))
-            with self.assertRaisesRegex(ValueError, "show license"):
-                app.process_single_extraction(str(unit_dir), "1VAD4ZB004", str(out_dir), quiet=True)
-            self.assertFalse((out_dir / "1VAD4ZB004").exists())
+        for missing_cmd in ("show firmware-bundles", "show frus secrets", "show license"):
+            with _long_temp_dir() as tmp_err:
+                unit_dir, _, step62_log = _write_synthetic_s1h41_unit(tmp_err, payloads)
+                out_dir = Path(tmp_err) / "out"
+                txt62 = Path(app.to_long_path(str(step62_log))).read_text(encoding="utf-8")
+                _write_text(step62_log, txt62.replace(f"{missing_cmd}:", "show skipped:"))
+                with self.assertRaisesRegex(ValueError, missing_cmd):
+                    app.process_single_extraction(str(unit_dir), "1VAD4ZB004", str(out_dir), quiet=True)
+                self.assertFalse((out_dir / "1VAD4ZB004").exists())
 
         with _long_temp_dir() as tmp4:
-            unit_dir, _, _, _, _ = _write_synthetic_s1h41_unit(tmp4, payloads)
-            out_dir = Path(tmp4) / "out"
+            unit_dir, _, _ = _write_synthetic_s1h41_unit(tmp4, payloads)
+            zip_path = Path(tmp4) / f"{unit_dir.name}.zip"
+            with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for root_p, _, files in os.walk(app.to_long_path(str(unit_dir))):
+                    root_plain = app.from_long_path(root_p)
+                    for fname in files:
+                        src_file = os.path.join(root_p, fname)
+                        arc_name = os.path.relpath(os.path.join(root_plain, fname), unit_dir)
+                        zf.write(src_file, arc_name)
+            out_dir = Path(tmp4) / "out_dir"
+            out_zip = Path(tmp4) / "out_zip"
+
             res = app.process_single_extraction(str(unit_dir), "1VAD4ZB004", str(out_dir), quiet=True)
+            res_zip = app.process_single_extraction(str(zip_path), "1VAD4ZB004", str(out_zip), quiet=True)
             self.assertEqual(res["unit_type"], "Chas S1H41")
             self.assertEqual(res["controller"], "-")
             self.assertEqual(res["warnings"], [])
+            self.assertEqual(res_zip["unit_type"], "Chas S1H41")
 
             fw_bytes = (out_dir / "1VAD4ZB004" / "FW.txt").read_bytes()
             raw_bytes = (out_dir / "1VAD4ZB004" / "FW_RAW.md").read_bytes()
+            self.assertEqual(fw_bytes, (out_zip / "1VAD4ZB004" / "FW.txt").read_bytes())
+            self.assertEqual(raw_bytes, (out_zip / "1VAD4ZB004" / "FW_RAW.md").read_bytes())
             for raw_b in (fw_bytes, raw_bytes):
                 self.assertIn(b"\r\n", raw_b)
                 self.assertFalse(raw_b.endswith(b"\r\n"))

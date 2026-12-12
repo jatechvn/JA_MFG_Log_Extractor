@@ -6,6 +6,9 @@ import subprocess
 import sys
 
 from .console_style import Color
+from .extract_chassis_2u12 import check_is_chassis_2u12
+from .extract_fan_5u import check_is_fan_5u_11jvx
+from .extract_iom_6ghwj import check_is_iom_6ghwj
 from .extract_p61070 import check_is_p61070
 from .extract_s1h41 import check_is_s1h41
 from .extract_s1h42 import check_is_s1h42
@@ -943,16 +946,21 @@ def run_interactive_menu_once(
         if detected_sns:
             if len(detected_sns) == 1 or detected_sns[0].startswith("SGF"):
                 sn_item = detected_sns[0]
-                unit_tag = "Chassis 4U" if sn_item.startswith("FVB") else ("Chassis 5U" if ("W47DG" in input_dir or "5U_Dell" in input_dir or "5U84" in input_dir) else ("Chassis" if sn_item.startswith("SGF") else ("PSU" if sn_item.startswith("PM") else ("Chas S1H41" if check_is_s1h41(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H42" if check_is_s1h42(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H44" if check_is_s1h44(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H47" if check_is_s1h47(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H48" if check_is_s1h48(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S3T80" if check_is_s3t80(os.path.basename(input_dir.rstrip("\\/"))) else ("IO P61070" if check_is_p61070(os.path.basename(input_dir.rstrip("\\/"))) else "IO"))))))))))
+                is_fan_5u_pkg = check_is_fan_5u_11jvx(folder_name=os.path.basename(input_dir.rstrip("\\/"))) or sn_item.startswith("FTV")
+                is_2u12_pkg = check_is_chassis_2u12(folder_name=os.path.basename(input_dir.rstrip("\\/")))
+                unit_tag = "Chassis 4U" if sn_item.startswith("FVB") else ("Fan 5U" if is_fan_5u_pkg else ("Chassis 5U" if ("W47DG" in input_dir or "5U_Dell" in input_dir or "5U84" in input_dir or "F8JVR" in input_dir) else ("Chas 2U12" if is_2u12_pkg else ("Chassis" if sn_item.startswith("SGF") else ("PSU" if sn_item.startswith("PM") else ("Chas S1H41" if check_is_s1h41(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H42" if check_is_s1h42(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H44" if check_is_s1h44(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H47" if check_is_s1h47(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H48" if check_is_s1h48(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S3T80" if check_is_s3t80(os.path.basename(input_dir.rstrip("\\/"))) else ("IO P61070" if check_is_p61070(os.path.basename(input_dir.rstrip("\\/"))) else ("IOM 6GHWJ" if check_is_iom_6ghwj(folder_name=os.path.basename(input_dir.rstrip("\\/"))) else "IO")))))))))))))
                 print(f"\n{Color.BRIGHT_YELLOW}⚡ [TỰ ĐỘNG CHỌN SN {unit_tag.upper()}]:{Color.RESET} {Color.BOLD}{Color.WHITE}{sn_item}{Color.RESET}")
                 target_sn_raw = sn_item
             else:
                 clip_sn = get_sn_from_clipboard(allow_multiple=False)
                 default_choice = 1
+                is_fan_5u_pkg = check_is_fan_5u_11jvx(folder_name=os.path.basename(input_dir.rstrip("\\/")))
                 print(f"\n{Color.BRIGHT_YELLOW}📌 [2/3] Phát hiện Serial Number trong tên thư mục/file. Vui lòng chọn:{Color.RESET}")
                 for idx, sn in enumerate(detected_sns, 1):
                     if sn.startswith("PM"):
                         ctrl_tag = f" ({'psu0 / PCM 1' if idx == 1 else 'psu1 / PCM 2'})"
+                    elif is_fan_5u_pkg or sn.startswith("FTV"):
+                        ctrl_tag = f" (fan{idx - 1} / Fan {idx})"
                     elif not sn.startswith("SGF") and not sn.startswith("FVB"):
                         ctrl_tag = f" ({'ctrla' if idx == 1 else 'ctrlb'})"
                     else:

@@ -28,19 +28,35 @@ S1H41_CLI_REPORT_NAME = "FW.txt"
 S1H41_RAW_REPORT_NAME = "FW_RAW.md"
 
 S1H41_MFG_COMMANDS = (
+    "show firmware-bundles",
     "show system",
     "show license",
     "show frus detail",
+    "show frus secrets",
     "show configuration",
 )
 
 S1H41_ALL_COMMANDS = (
-    "show firmware-bundles all",
+    "show firmware-bundles",
     "show system",
     "show license",
     "show frus detail",
+    "show frus secrets",
     "show configuration",
     "show certificates",
+)
+
+S1H41_FRU_SECRETS_FIELDS = (
+    ("FRU ID OUI", "fru-oui"),
+    ("FRU Revision Level", "fru-revlevel"),
+    ("Supplier Part Number", "fru-supplierpn"),
+    ("Supplier Serial Number", "fru-suppliersn"),
+    ("Top Level Assembly Part Number", "fru-tlapn"),
+    ("Top Level Assembly Serial Number", "fru-tlasn"),
+    ("OEM Part Number", "fru-oempn"),
+    ("OEM Serial Number", "fru-oemsn"),
+    ("SCSI Vendor ID", "fru-vendorid"),
+    ("SCSI Product ID", "fru-productid"),
 )
 
 S1H41_LICENSE_FIELDS = (
@@ -98,25 +114,27 @@ def _parse_last_xml_command(text, cmd, list_key):
     return None
 
 
-def find_s1h41_fw_bundles_all_log(test_results_dir):
-    """Locate the debug.log containing valid 'show firmware-bundles all' XML output."""
-    search_patterns = ("test_rbod_rfwd", "test_restore_default_factory_firmware")
-    checked = set()
-    for pattern in search_patterns:
-        for step_dir in _find_matching_step_dirs_desc(test_results_dir, pattern):
-            norm_dir = os.path.normpath(step_dir)
-            if norm_dir in checked:
+def _parse_last_xml_command_safe(text, cmd, list_key=None):
+    """Parse the last valid single-line-tag XML <RESPONSE> for `cmd` without swallowing split lines."""
+    tag_pattern = r'<RESPONSE\b[^>\r\n]*\bREQUEST="' + re.escape(cmd) + r'"[^>\r\n]*>'
+    matches = list(re.finditer(tag_pattern, text))
+    for match in reversed(matches):
+        end_idx = text.find("</RESPONSE>", match.end())
+        if end_idx == -1:
+            continue
+        raw_xml = text[match.start():end_idx + len("</RESPONSE>")]
+        try:
+            parsed = _parse_xml_response(raw_xml)
+        except ET.ParseError:
+            continue
+        if not _has_valid_status(parsed):
+            continue
+        if list_key is not None:
+            items = parsed.get(list_key)
+            if not isinstance(items, list) or not items:
                 continue
-            checked.add(norm_dir)
-            log_path = os.path.join(step_dir, "debug.log")
-            long_log = to_long_path(log_path)
-            if not os.path.isfile(long_log):
-                continue
-            with open(long_log, "r", encoding="utf-8", errors="replace") as f:
-                content = f.read()
-            if _parse_last_xml_command(content, "show firmware-bundles all", "firmware-bundles") is not None:
-                return log_path
-    raise ValueError("S1H41-62001: missing valid 'show firmware-bundles all' XML response in rfwd/restore_default steps")
+        return parsed
+    return None
 
 
 def find_s1h41_mfg_default_log(test_results_dir):
@@ -152,16 +170,6 @@ def find_s1h41_certificates_log(test_results_dir):
     raise ValueError("S1H41-62001: missing 'show certificates' XML response in restore_default steps")
 
 
-def parse_s1h41_fw_bundles_all(log_path):
-    """Parse the LAST valid <RESPONSE REQUEST='show firmware-bundles all'> XML block."""
-    with open(to_long_path(log_path), "r", encoding="utf-8", errors="replace") as f:
-        text = f.read()
-    parsed = _parse_last_xml_command(text, "show firmware-bundles all", "firmware-bundles")
-    if parsed is not None:
-        return parsed
-    raise ValueError("S1H41-62001: missing valid 'show firmware-bundles all' XML response with status")
-
-
 def _extract_mfg_command(text, cmd):
     """Parse one mfg command block from Step 62 text (dict line first, XML response fallback)."""
     dict_pattern = (
@@ -178,21 +186,17 @@ def _extract_mfg_command(text, cmd):
         if _has_valid_status(parsed):
             return parsed
 
-    xml_pattern = r'<RESPONSE\b[^>]*\bREQUEST="' + re.escape(cmd) + r'"[^>]*>.*?</RESPONSE>'
-    xml_matches = re.findall(xml_pattern, text, re.DOTALL)
-    for raw_xml in reversed(xml_matches):
-        try:
-            parsed = _parse_xml_response(raw_xml)
-        except ET.ParseError:
-            continue
-        if _has_valid_status(parsed):
+    xml_requests = ("show frus secrets", "show fru secrets") if cmd == "show frus secrets" else (cmd,)
+    for req_name in xml_requests:
+        parsed = _parse_last_xml_command_safe(text, req_name, list_key=None)
+        if parsed is not None:
             return parsed
 
     raise ValueError(f"S1H41-62001: missing or incomplete '{cmd}' block with status")
 
 
 def parse_s1h41_mfg_default_commands(log_path):
-    """Parse all 4 required MSA commands from the mfg_restore_default_setting debug.log."""
+    """Parse all 6 required MSA commands from the mfg_restore_default_setting debug.log."""
     with open(to_long_path(log_path), "r", encoding="utf-8", errors="replace") as f:
         text = f.read()
     return {cmd: _extract_mfg_command(text, cmd) for cmd in S1H41_MFG_COMMANDS}
@@ -202,7 +206,7 @@ def parse_s1h41_certificates(log_path):
     """Parse the LAST valid post-reset <RESPONSE REQUEST='show certificates'> XML block."""
     with open(to_long_path(log_path), "r", encoding="utf-8", errors="replace") as f:
         text = f.read()
-    parsed = _parse_last_xml_command(text, "show certificates", "certificates")
+    parsed = _parse_last_xml_command_safe(text, "show certificates", "certificates")
     if parsed is not None:
         return parsed
     raise ValueError("S1H41-62001: missing valid 'show certificates' XML response with status")
@@ -277,6 +281,15 @@ def validate_s1h41_target_sn(raw_commands, target_sn):
             val = str(fru.get("serial-number", "")).strip().upper()
             if val:
                 checks.append(("show configuration -> CHASSIS_MIDPLANE", val))
+    secrets_cmd = raw_commands.get("show frus secrets")
+    if isinstance(secrets_cmd, dict):
+        for sec in secrets_cmd.get("enclosure-fru-secrets", []):
+            if not isinstance(sec, dict):
+                continue
+            for key in ("fru-tlasn", "fru-oemsn"):
+                val = str(sec.get(key, "")).strip().upper()
+                if val:
+                    checks.append((f"show frus secrets -> {key}", val))
 
     for source_label, found_sn in checks:
         if found_sn != sn_up:
@@ -308,16 +321,16 @@ def _order_by_controller(items, key="controller"):
 
 
 def prepare_s1h41_data(raw_commands, target_sn):
-    """Validate and canonically order all 6 MSA commands for chassis S1H41-62001."""
+    """Validate and canonically order all 7 MSA commands for chassis S1H41-62001."""
     for cmd in S1H41_ALL_COMMANDS:
         if cmd not in raw_commands or not _has_valid_status(raw_commands[cmd]):
             raise ValueError(f"S1H41-62001: missing required command or status for '{cmd}'")
 
     validate_s1h41_target_sn(raw_commands, target_sn)
 
-    fw_cmd = copy.deepcopy(raw_commands["show firmware-bundles all"])
+    fw_cmd = copy.deepcopy(raw_commands["show firmware-bundles"])
     if not fw_cmd.get("firmware-bundles"):
-        raise ValueError("S1H41-62001: empty firmware-bundles in 'show firmware-bundles all'")
+        raise ValueError("S1H41-62001: empty firmware-bundles in 'show firmware-bundles'")
 
     sys_cmd = copy.deepcopy(raw_commands["show system"])
     if not sys_cmd.get("system"):
@@ -330,6 +343,23 @@ def prepare_s1h41_data(raw_commands, target_sn):
     frus_cmd = copy.deepcopy(raw_commands["show frus detail"])
     if not frus_cmd.get("enclosure-sku") or not frus_cmd.get("enclosure-fru"):
         raise ValueError("S1H41-62001: missing enclosure-sku or enclosure-fru in 'show frus detail'")
+
+    secrets_cmd = copy.deepcopy(raw_commands["show frus secrets"])
+    secrets_list = secrets_cmd.get("enclosure-fru-secrets", [])
+    if not secrets_list:
+        raise ValueError("S1H41-62001: empty enclosure-fru-secrets in 'show frus secrets'")
+    sn_up = (target_sn or "").strip().upper()
+    if not any(
+        isinstance(sec, dict)
+        and (
+            str(sec.get("fru-tlasn", "")).strip().upper() == sn_up
+            or str(sec.get("fru-oemsn", "")).strip().upper() == sn_up
+        )
+        for sec in secrets_list
+    ):
+        raise ValueError(
+            f"S1H41-62001: missing matching fru-tlasn/fru-oemsn for target SN '{sn_up}' in 'show frus secrets'"
+        )
 
     cfg_cmd = copy.deepcopy(raw_commands["show configuration"])
     if not cfg_cmd.get("system"):
@@ -396,10 +426,11 @@ def prepare_s1h41_data(raw_commands, target_sn):
     cert_cmd["certificates"] = certs
 
     return {
-        "show firmware-bundles all": fw_cmd,
+        "show firmware-bundles": fw_cmd,
         "show system": sys_cmd,
         "show license": lic_cmd,
         "show frus detail": frus_cmd,
+        "show frus secrets": secrets_cmd,
         "show configuration": cfg_cmd,
         "show certificates": cert_cmd,
     }
@@ -659,7 +690,7 @@ def _render_ports_chassis(ports):
         for p in group:
             actual_spd = str(p.get("actual-speed", "")).strip()
             cfg_spd = str(p.get("configured-speed", "")).strip()
-            speed_a = actual_spd if actual_spd else cfg_spd
+            speed_a = "" if (not actual_spd or actual_spd.upper() == "N/A") else actual_spd
             main_rows.append((
                 p.get("port", ""),
                 p.get("media", ""),
@@ -684,7 +715,7 @@ def _render_ports_chassis(ports):
                 sfp_speeds,
             ))
 
-        mw = _compute_col_widths(main_rows, [8, 8, 19, 10, 10, 10, 9, 8, 6])
+        mw = _compute_col_widths(main_rows, [8, 8, 19, 15, 10, 10, 9, 8, 6])
         sw = _compute_col_widths(sub_rows, [10, 6, 13, 21, 16])
         main_rule = max(76, sum(mw[:-1]) + len(main_header[-1]))
         sub_rule = max(66, sum(sw[:-1]) + len(sub_header[-1]))
@@ -810,12 +841,12 @@ def _render_storage_and_enclosure_tables(cfg_cmd):
 
 
 def render_s1h41_cli_report(data, target_sn):
-    """Render FW.txt in MSA CLI format matching Section 5 of the S1H41-62001 PDF."""
+    """Render FW.txt in MSA CLI format matching Section 4 (pages 2-10) of the S1H41-62001 Rev D PDF."""
     del target_sn
     lines = []
 
-    # 1. # show firmware-bundles all
-    fw_cmd = data["show firmware-bundles all"]
+    # 1. # show firmware-bundles
+    fw_cmd = data["show firmware-bundles"]
     fw_h = ("Bundle Version", "Build Date", "Status", "Health", "Reason", "Action")
     fw_rows = [fw_h]
     for b in fw_cmd["firmware-bundles"]:
@@ -827,10 +858,10 @@ def render_s1h41_cli_report(data, target_sn):
             b.get("health-reason", ""),
             b.get("health-recommendation", ""),
         ))
-    fw_w = _compute_col_widths(fw_rows, [17, 23, 17, 9, 9, 6])
+    fw_w = _compute_col_widths(fw_rows, [17, 23, 10, 9, 9, 6])
     fw_rule = max(76, sum(fw_w[:-1]) + len(fw_h[-1]))
     lines.extend([
-        "# show firmware-bundles all",
+        "# show firmware-bundles",
         "",
         _format_table_row(fw_h, fw_w),
         "-" * fw_rule,
@@ -855,15 +886,27 @@ def render_s1h41_cli_report(data, target_sn):
     lines.extend(_format_status_lines(lic_cmd["status"]))
     lines.extend(["", ""])
 
-    # 4. # show frus detail
+    # 4. # show fru detail
     frus_cmd = data["show frus detail"]
-    lines.extend(["# show frus detail", ""])
+    lines.extend(["# show fru detail", ""])
     lines.extend(_render_sku_and_frus_chassis(frus_cmd["enclosure-sku"], frus_cmd["enclosure-fru"]))
     lines.append("")
     lines.extend(_format_status_lines(frus_cmd["status"]))
     lines.extend(["", ""])
 
-    # 5. # show configuration
+    # 5. # show fru secrets detail
+    secrets_cmd = data["show frus secrets"]
+    lines.extend(["# show fru secrets detail", ""])
+    for idx, sec in enumerate(secrets_cmd["enclosure-fru-secrets"]):
+        if idx > 0:
+            lines.append("")
+        lines.extend(["Midplane Information", "--------------------"])
+        lines.extend(_kv(lbl, sec.get(key, "")) for lbl, key in S1H41_FRU_SECRETS_FIELDS)
+    lines.append("")
+    lines.extend(_format_status_lines(secrets_cmd["status"]))
+    lines.extend(["", ""])
+
+    # 6. # show configuration
     cfg_cmd = data["show configuration"]
     lines.extend(["# show configuration", ""])
     lines.extend(_render_system_info_chassis(cfg_cmd["system"][0], include_scsi=True))
@@ -915,7 +958,7 @@ def render_s1h41_cli_report(data, target_sn):
     lines.extend(_format_status_lines(cfg_cmd["status"]))
     lines.extend(["", ""])
 
-    # 6. # show certificates
+    # 7. # show certificates
     lines.extend(_render_certificates_cli(data["show certificates"]))
 
     return [line.rstrip() + "\n" for line in lines]
@@ -960,7 +1003,7 @@ def render_s1h41_raw_report(data, target_sn):
         f"- **Part Number**: `{S1H41_PART_NUMBER}`",
         f"- **Target SN**: `{target_sn}`",
         "- **Unit Type**: Chassis (`Chas S1H41` / HPE MSA 2070 16Gb FC LFF Storage)",
-        "- **Commands**: 6 (`show firmware-bundles all`, `show system`, `show license`, `show frus detail`, `show configuration`, `show certificates`)",
+        "- **Commands**: 7 (`show firmware-bundles`, `show system`, `show license`, `show frus detail`, `show frus secrets`, `show configuration`, `show certificates`)",
         "",
     ]
 
@@ -988,12 +1031,10 @@ def render_s1h41_raw_report(data, target_sn):
 
 def extract_s1h41_logs(test_results_dir, target_sn):
     """Extract FW.txt (MSA CLI) and FW_RAW.md (complete raw key:value) for S1H41-62001 chassis."""
-    fw_bundles_log = find_s1h41_fw_bundles_all_log(test_results_dir)
     mfg_log_path = find_s1h41_mfg_default_log(test_results_dir)
     cert_log_path = find_s1h41_certificates_log(test_results_dir)
 
     raw_commands = parse_s1h41_mfg_default_commands(mfg_log_path)
-    raw_commands["show firmware-bundles all"] = parse_s1h41_fw_bundles_all(fw_bundles_log)
     raw_commands["show certificates"] = parse_s1h41_certificates(cert_log_path)
 
     prepared = prepare_s1h41_data(raw_commands, target_sn)

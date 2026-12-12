@@ -198,6 +198,7 @@ def validate_extracted_reports(unit_type, saved_paths):
     expected_counts = {
         "Chassis 4U": 6,
         "Chassis 5U": 2,
+        "Fan 5U": 1,
         "IO": 2,
         "IO P61070": 2,
         "Chas S1H41": 2,
@@ -206,7 +207,9 @@ def validate_extracted_reports(unit_type, saved_paths):
         "Chas S1H47": 2,
         "Chas S1H48": 2,
         "Chas S3T80": 2,
+        "Chas 2U12": 1,
         "Chassis": 1,
+        "IOM 6GHWJ": 1,
         "IOM RPC73": 1,
         "PSU 2U": 1,
         "PSU 5U": 1,

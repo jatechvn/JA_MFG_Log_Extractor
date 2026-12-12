@@ -10,7 +10,23 @@ import threading
 
 from .console_style import Color
 from .extract_basic import extract_chassis_vpd, extract_fw, extract_vpd
-from .extract_chassis_5u import check_is_chassis_5u_dell, extract_chassis_5u_dell_logs
+from .extract_chassis_2u12 import (
+    CHASSIS_2U12_REPORT_NAME,
+    check_is_chassis_2u12,
+    detect_chassis_2u12_pn,
+    extract_chassis_2u12_logs,
+)
+from .extract_chassis_5u import check_is_chassis_5u_dell, detect_chassis_5u_pn, extract_chassis_5u_dell_logs
+from .extract_fan_5u import (
+    FAN_5U_REPORT_NAME,
+    check_is_fan_5u_11jvx,
+    extract_fan_5u_11jvx_logs,
+)
+from .extract_iom_6ghwj import (
+    IOM_6GHWJ_REPORT_NAME,
+    check_is_iom_6ghwj,
+    extract_iom_6ghwj_logs,
+)
 from .extract_juno import extract_chassis_4u_logs
 from .extract_p61070 import (
     P61070_CLI_REPORT_NAME,
@@ -131,11 +147,68 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
         is_chassis_s1h47 = check_is_s1h47(folder_name, part_number)
         is_chassis_s1h48 = check_is_s1h48(folder_name, part_number)
         is_chassis_s3t80 = check_is_s3t80(folder_name, part_number)
-        is_chassis_5u_dell = not is_chassis_s1h41 and not is_chassis_s1h42 and not is_chassis_s1h44 and not is_chassis_s1h47 and not is_chassis_s1h48 and not is_chassis_s3t80 and (part_number == "7PNTN" or (
-            (target_sn.startswith("SGF") or "W47DG" in folder_name or "5U_Dell" in folder_name or "5U84" in folder_name)
-            and check_is_chassis_5u_dell(test_results_dir, folder_name, part_number)
-        ))
-        is_chassis_2u = not is_chassis_s1h41 and not is_chassis_s1h42 and not is_chassis_s1h44 and not is_chassis_s1h47 and not is_chassis_s1h48 and not is_chassis_s3t80 and target_sn.startswith("SGF") and not is_chassis_5u_dell
+        is_fan_5u = (
+            not is_chassis_s1h41
+            and not is_chassis_s1h42
+            and not is_chassis_s1h44
+            and not is_chassis_s1h47
+            and not is_chassis_s1h48
+            and not is_chassis_s3t80
+            and check_is_fan_5u_11jvx(test_results_dir, folder_name, part_number)
+        )
+        is_chassis_5u_dell = (
+            not is_fan_5u
+            and not is_chassis_s1h41
+            and not is_chassis_s1h42
+            and not is_chassis_s1h44
+            and not is_chassis_s1h47
+            and not is_chassis_s1h48
+            and not is_chassis_s3t80
+            and (
+                part_number in ("7PNTN", "F8JVR")
+                or "F8JVR" in folder_name.upper()
+                or (
+                    (target_sn.startswith("SGF") or "W47DG" in folder_name or "5U_Dell" in folder_name or "5U84" in folder_name)
+                    and check_is_chassis_5u_dell(test_results_dir, folder_name, part_number)
+                )
+            )
+        )
+        is_chassis_2u12 = (
+            not is_fan_5u
+            and not is_chassis_5u_dell
+            and not is_chassis_s1h41
+            and not is_chassis_s1h42
+            and not is_chassis_s1h44
+            and not is_chassis_s1h47
+            and not is_chassis_s1h48
+            and not is_chassis_s3t80
+            and check_is_chassis_2u12(test_results_dir, folder_name, part_number)
+        )
+        is_iom_6ghwj = (
+            not is_chassis_4u
+            and not is_fan_5u
+            and not is_chassis_5u_dell
+            and not is_chassis_2u12
+            and not is_chassis_s1h41
+            and not is_chassis_s1h42
+            and not is_chassis_s1h44
+            and not is_chassis_s1h47
+            and not is_chassis_s1h48
+            and not is_chassis_s3t80
+            and check_is_iom_6ghwj(test_results_dir, folder_name, part_number)
+        )
+        is_chassis_2u = (
+            not is_fan_5u
+            and not is_chassis_s1h41
+            and not is_chassis_s1h42
+            and not is_chassis_s1h44
+            and not is_chassis_s1h47
+            and not is_chassis_s1h48
+            and not is_chassis_s3t80
+            and target_sn.startswith("SGF")
+            and not is_chassis_5u_dell
+            and not is_chassis_2u12
+        )
         is_chassis = is_chassis_2u or is_chassis_4u or is_chassis_5u_dell or is_chassis_s1h41 or is_chassis_s1h42 or is_chassis_s1h44 or is_chassis_s1h47 or is_chassis_s1h48 or is_chassis_s3t80
 
         unit_type = "-"
@@ -150,13 +223,54 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             log_print(f"{Color.BRIGHT_GREEN}✔ Đã tạo {len(saved_paths)} file báo cáo Chassis 4U tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {out_dir}{Color.RESET}")
 
+        elif is_fan_5u:
+            out_lines, unit_id = extract_fan_5u_11jvx_logs(test_results_dir, target_sn)
+            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root)
+            unit_type = "Fan 5U"
+            controller = unit_id
+            fan_num = int(unit_id[3:]) + 1
+            log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ DELL FAN 5U 11JVX]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Dell Fan 5U (11JVX){Color.RESET} │ Slot: {Color.YELLOW}{unit_id} (Fan {fan_num}){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
+
+            fan_out_path = os.path.join(out_dir, FAN_5U_REPORT_NAME)
+            write_extracted_file(fan_out_path, out_lines, trim_last_newline=True)
+            saved_paths.append(fan_out_path)
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {FAN_5U_REPORT_NAME} ({len(out_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fan_out_path}{Color.RESET}")
+
         elif is_chassis_5u_dell:
             unit_type = "Chassis 5U"
-            pn_label = "7PNTN" if part_number == "7PNTN" else "W47DG"
+            pn_label = detect_chassis_5u_pn(test_results_dir, folder_name, part_number)
             log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ CHASSIS 5U DELL]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Chassis 5U Dell ({pn_label}){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
             out_dir, saved_paths = extract_chassis_5u_dell_logs(working_input_dir, target_sn, output_base_raw, part_number=part_number)
             log_print(f"{Color.BRIGHT_GREEN}✔ Đã tạo {len(saved_paths)} file báo cáo Chassis 5U Dell tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {out_dir}{Color.RESET}")
+
+        elif is_chassis_2u12:
+            out_lines, vpd_log_path = extract_chassis_2u12_logs(test_results_dir, target_sn)
+            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root)
+            unit_type = "Chas 2U12"
+            controller = "-"
+            pn_label = detect_chassis_2u12_pn(test_results_dir, folder_name, part_number)
+            log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ DELL CHASSIS 2U12 {pn_label}]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Dell 2U12 ({pn_label}){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
+            log_print(f"{Color.BLUE}📂 Log nguồn:{Color.RESET} {Color.GRAY}{vpd_log_path}{Color.RESET}")
+
+            fw_vpd_out_path = os.path.join(out_dir, CHASSIS_2U12_REPORT_NAME)
+            write_extracted_file(fw_vpd_out_path, out_lines, trim_last_newline=False)
+            saved_paths.append(fw_vpd_out_path)
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {CHASSIS_2U12_REPORT_NAME} ({len(out_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_vpd_out_path}{Color.RESET}")
+
+        elif is_iom_6ghwj:
+            out_lines, controller = extract_iom_6ghwj_logs(test_results_dir, target_sn)
+            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root)
+            unit_type = "IOM 6GHWJ"
+            log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ IOM 6GHWJ]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}IOM 6GHWJ (DELL CONTROLLER){Color.RESET} │ Controller: {Color.YELLOW}{controller}{Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
+
+            fw_vpd_out_path = os.path.join(out_dir, IOM_6GHWJ_REPORT_NAME)
+            write_extracted_file(fw_vpd_out_path, out_lines, trim_last_newline=True)
+            saved_paths.append(fw_vpd_out_path)
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {IOM_6GHWJ_REPORT_NAME} ({len(out_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_vpd_out_path}{Color.RESET}")
 
         elif is_chassis_s1h41:
             cli_lines, raw_lines = extract_s1h41_logs(test_results_dir, target_sn)
@@ -908,7 +1022,7 @@ def run_batch_extraction(
                 "sn": target_sn,
                 "source_target": log_path,
                 "output_base": output_base,
-                "unit_type": "Chassis 4U" if target_sn.startswith("FVB") else ("Chassis 5U" if ("W47DG" in log_path or "5U_Dell" in log_path or "5U84" in log_path) else ("Chassis" if target_sn.startswith("SGF") else ("PSU" if target_sn.startswith("PM") else ("Chas S1H41" if check_is_s1h41(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H42" if check_is_s1h42(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H44" if check_is_s1h44(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H47" if check_is_s1h47(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H48" if check_is_s1h48(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S3T80" if check_is_s3t80(os.path.basename(log_path.rstrip("\\/"))) else ("IO P61070" if check_is_p61070(os.path.basename(log_path.rstrip("\\/"))) else "IO")))))))))),
+                "unit_type": "Chassis 4U" if target_sn.startswith("FVB") else ("Fan 5U" if check_is_fan_5u_11jvx(folder_name=os.path.basename(log_path.rstrip("\\/"))) else ("Chassis 5U" if ("W47DG" in log_path or "5U_Dell" in log_path or "5U84" in log_path or "F8JVR" in log_path) else ("Chassis" if target_sn.startswith("SGF") else ("PSU" if target_sn.startswith("PM") else ("Chas S1H41" if check_is_s1h41(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H42" if check_is_s1h42(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H44" if check_is_s1h44(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H47" if check_is_s1h47(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H48" if check_is_s1h48(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S3T80" if check_is_s3t80(os.path.basename(log_path.rstrip("\\/"))) else ("IO P61070" if check_is_p61070(os.path.basename(log_path.rstrip("\\/"))) else "IO"))))))))))),
                 "controller": "-",
                 "status": "FAIL",
                 "error": str(e),
