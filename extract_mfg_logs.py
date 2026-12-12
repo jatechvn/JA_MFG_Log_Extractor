@@ -51,11 +51,16 @@ from module.extract_fan_5u import (
 )
 from module.extract_iom_6ghwj import (
     IOM_6GHWJ_PART_NUMBER,
+    IOM_XR0PC_PART_NUMBER,
+    IOM_ME5_EBOD_PART_NUMBERS,
     IOM_6GHWJ_REPORT_NAME,
     check_is_iom_6ghwj,
+    check_is_iom_xr0pc,
+    detect_iom_me5_pn,
     detect_iom_6ghwj_controller_from_vpd,
     extract_iom_6ghwj_vpd49,
     extract_iom_6ghwj_logs,
+    extract_iom_xr0pc_logs,
 )
 from module.extract_juno import extract_chassis_4u_logs
 from module.extract_p61070 import (
@@ -184,7 +189,7 @@ from module.reporting import (
 
 APP_NAME = "JA_MFG_Log_Extractor"
 APP_TITLE = "CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS)"
-APP_VERSION = "1.8.4"
+APP_VERSION = "1.8.5"
 APP_BUILD = "0"
 
 # Enable ANSI escape sequences on Windows console
@@ -386,7 +391,8 @@ def run_cycle_time_analysis(batch_items, output_csv_path=None, diagnose=False):
                            ("Chas S1H48" if check_is_s1h48(logical_name, meta.get("part_number", "")) else
                             ("Chas S3T80" if check_is_s3t80(logical_name, meta.get("part_number", "")) else
                              ("IO P61070" if check_is_p61070(logical_name, meta.get("part_number", "")) else
-                              ("IOM 6GHWJ" if check_is_iom_6ghwj(tr_dir, logical_name, meta.get("part_number", "")) else "IO")))))))))))))
+                              ("IOM 6GHWJ" if check_is_iom_6ghwj(tr_dir, logical_name, meta.get("part_number", "")) else
+                               ("IOM XR0PC" if check_is_iom_xr0pc(tr_dir, logical_name, meta.get("part_number", "")) else "IO"))))))))))))))
                 )
                 print(f"\n  {Color.BRIGHT_CYAN}● Log Unit:{Color.RESET} {Color.WHITE}{logical_name}{Color.RESET}")
                 print(f"    ├─ {Color.GRAY}SN / Part Number :{Color.RESET} {Color.BOLD}{sn_disp}{Color.RESET} (PN: {meta['part_number']})")

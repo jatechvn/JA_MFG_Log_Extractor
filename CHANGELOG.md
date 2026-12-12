@@ -7,6 +7,24 @@ và tuân thủ chuẩn [Semantic Versioning](https://semver.org/lang/vi/).
 
 ---
 
+## [v1.8.5] - 2026-12-13
+
+### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)
+- **Chuẩn hóa Độc lập Dell Controller IOM `XR0PC`**:
+  - Phân tách nhận diện `IOM XR0PC` (`XR0PC` / `0XR0PC` / `DH-XR0PC`) với `IOM 6GHWJ` trong [module/extract_iom_6ghwj.py](module/extract_iom_6ghwj.py), [module/extraction_workflows.py](module/extraction_workflows.py), [module/reporting.py](module/reporting.py), [module/cli_ui.py](module/cli_ui.py) và [extract_mfg_logs.py](extract_mfg_logs.py).
+  - Xuất `FW_VPD.txt` (148 dòng, CRLF, không có dòng trống cuối file) chuẩn xác cho `XR0PC`: gán `ctrla`/`ctrlb` qua `/dev/sg1`/`/dev/sg2`, giữ nguyên timestamp gốc ở các khối `FW match: Component: <ctrl>`, dòng 40 trống sạch (`""`), `VPD 49 (1) - Canister Customer` và đầy đủ bảng `Checking <ctrl> customer VPD (ID = 49)` tới hết `fru_description`.
+  - Bảo toàn 100% đầu ra và hành vi của `IOM 6GHWJ`.
+
+### 🧪 Kiểm thử Tự động & Chất lượng (Testing & Quality)
+- **Mở rộng Bộ Kiểm Thử (96 Unit Tests Pass)**:
+  - Bổ sung [tests/test_iom_xr0pc_reports.py](tests/test_iom_xr0pc_reports.py) (3 unit tests).
+  - Toàn bộ 96 unit tests đều vượt qua (100% byte-for-byte SHA256 verified) đối chiếu mẫu chuẩn và các ca hồi quy cũ.
+
+### 📦 Phát hành
+- Đồng bộ phiên bản `v1.8.5` trên toàn bộ mã nguồn, launcher, tài liệu hướng dẫn và bản đóng gói phát hành `dist/`.
+
+---
+
 ## [v1.8.4] - 2026-12-12
 
 ### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)

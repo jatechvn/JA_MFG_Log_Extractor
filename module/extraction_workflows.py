@@ -24,7 +24,9 @@ from .extract_fan_5u import (
 )
 from .extract_iom_6ghwj import (
     IOM_6GHWJ_REPORT_NAME,
+    IOM_XR0PC_PART_NUMBER,
     check_is_iom_6ghwj,
+    detect_iom_me5_pn,
     extract_iom_6ghwj_logs,
 )
 from .extract_juno import extract_chassis_4u_logs
@@ -184,18 +186,21 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             and not is_chassis_s3t80
             and check_is_chassis_2u12(test_results_dir, folder_name, part_number)
         )
-        is_iom_6ghwj = (
-            not is_chassis_4u
-            and not is_fan_5u
-            and not is_chassis_5u_dell
-            and not is_chassis_2u12
-            and not is_chassis_s1h41
-            and not is_chassis_s1h42
-            and not is_chassis_s1h44
-            and not is_chassis_s1h47
-            and not is_chassis_s1h48
-            and not is_chassis_s3t80
-            and check_is_iom_6ghwj(test_results_dir, folder_name, part_number)
+        iom_me5_pn = (
+            ""
+            if (
+                is_chassis_4u
+                or is_fan_5u
+                or is_chassis_5u_dell
+                or is_chassis_2u12
+                or is_chassis_s1h41
+                or is_chassis_s1h42
+                or is_chassis_s1h44
+                or is_chassis_s1h47
+                or is_chassis_s1h48
+                or is_chassis_s3t80
+            )
+            else detect_iom_me5_pn(test_results_dir, folder_name, part_number)
         )
         is_chassis_2u = (
             not is_fan_5u
@@ -260,11 +265,11 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {CHASSIS_2U12_REPORT_NAME} ({len(out_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_vpd_out_path}{Color.RESET}")
 
-        elif is_iom_6ghwj:
-            out_lines, controller = extract_iom_6ghwj_logs(test_results_dir, target_sn)
+        elif iom_me5_pn:
+            out_lines, controller = extract_iom_6ghwj_logs(test_results_dir, target_sn, part_number=iom_me5_pn)
             out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root)
-            unit_type = "IOM 6GHWJ"
-            log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ IOM 6GHWJ]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}IOM 6GHWJ (DELL CONTROLLER){Color.RESET} │ Controller: {Color.YELLOW}{controller}{Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
+            unit_type = f"IOM {iom_me5_pn}"
+            log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ {unit_type}]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}{unit_type} (DELL CONTROLLER){Color.RESET} │ Controller: {Color.YELLOW}{controller}{Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
 
             fw_vpd_out_path = os.path.join(out_dir, IOM_6GHWJ_REPORT_NAME)
             write_extracted_file(fw_vpd_out_path, out_lines, trim_last_newline=True)

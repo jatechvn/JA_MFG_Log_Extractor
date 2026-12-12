@@ -2,40 +2,38 @@
 CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG MFG (IO, CHASSIS & PSU UNITS)
 ================================================================================
 Tên dự án      : JA_MFG_Log_Extractor
-Tên ứng dụng   : Manufacturing Log Extractor (IO, IOM RPC73/9D57G/6GHWJ, Chassis 2U/2U12/4U/5U, Fan 5U, PSU 2U/5U & HPE MSA 2070)
-Phiên bản      : 1.8.4
-Ngày phát hành : 2026-12-12
+Tên ứng dụng   : Manufacturing Log Extractor (IO, IOM RPC73/9D57G/6GHWJ/XR0PC, Chassis 2U/2U12/4U/5U, Fan 5U, PSU 2U/5U & HPE MSA 2070)
+Phiên bản      : 1.8.5
+Ngày phát hành : 2026-12-13
 Bản quyền      : (C) 2026 JA-Tech System / Foxconn CESBG Vietnam
 
 MÔ TẢ HỆ THỐNG:
 Công cụ tự động hóa chuyên dụng phục vụ dây chuyền sản xuất và trích xuất báo cáo
 kiểm thử từ hệ sinh thái log kiểm thử CTP / Avocado thô cho các dòng thiết bị
-Seagate & đối tác Enterprise (IO Controller 2U, IOM RPC73/9D57G/6GHWJ, Chassis 2U EBOD,
+Seagate & đối tác Enterprise (IO Controller 2U, IOM RPC73/9D57G/6GHWJ/XR0PC, Chassis 2U EBOD,
 Chassis 2U12 G1JNY/WTK5R, Chassis 4U Juno/Oracle, Chassis 5U Dell W47DG/7PNTN/F8JVR,
 Fan 5U 11JVX, PSU 2U DYJW5 & PSU 5U 0R4C4, cùng toàn bộ hệ sinh thái HPE MSA 2070:
 P61070-001, S1H41-62001, S1H42-62001, S1H44-62001, S1H47-62001, S1H48-62001, S3T80-62001).
 
-TÍNH NỔI BẬT (v1.8.4):
-1. Mở rộng Hỗ trợ Toàn Diện Hệ Sinh Thái Dell Chassis, Fan & IOM Mới:
-   - Dell 5U84 Chassis (`F8JVR`): Trích xuất `FW.txt` (36 dòng: 27 dòng Step 07 + 8 dòng
-     `gncli exp:0..7 set_ebodvpd 2 <wwn>`) và `VPD.txt` (290 dòng: VPD 16/18, 8 khối
-     Canister VPD 48, 5 khối `set_midplanevpd`, 15 trường Customer VPD 18, 5 khối Fan VPD 122–126).
-   - Dell Fan 5U (`11JVX`): Tự động tách 5 SN quạt (`fan0..fan4`) khi quét batch, sinh `FW_VPD.txt`
-     (28 dòng) cho từng quạt kèm kiểm tra chéo Step 07.
-   - Dell Chassis 2U12 (`G1JNY` / `WTK5R`): Sinh `FW_VPD.txt` (129 dòng) từ Step 07 `vpd_validation`
-     kèm đối chiếu chéo `serial_number`.
-   - Dell Controller IOM (`6GHWJ` / `XR0PC`): Sinh `FW_VPD.txt` (148 dòng) từ Step 02 (`sg2`/`sg3`
-     `ctrla`/`ctrlb` + `FW match`) và Step 07 (`VPD 49` + `Checking <ctrl> customer VPD`).
-2. Cập nhật Chuẩn FAIR Rev D cho HPE MSA `S1H41-62001`:
-   - Chuyển sang 7 lệnh Section 4 (`show firmware-bundles` Step 62, `# show fru detail`,
-     `# show fru secrets detail` với 10 trường Midplane Information, `Speed(A)` trống khi Disconnected).
-3. Kiến trúc Module hóa Tinh gọn 17 Submodules (`module/`):
-   - Bổ sung 3 submodule chuyên biệt: `extract_fan_5u.py`, `extract_chassis_2u12.py`, `extract_iom_6ghwj.py`.
-   - Bảo toàn 100% tương thích ngược caller entrypoint và CLI arguments.
-4. Mở rộng Bộ Kiểm Thử Tự Động Toàn Diện (93/93 Unit Tests Pass):
-   - Mở rộng từ 75 lên 93 tests kiểm chứng 100% byte-for-byte SHA256 cho toàn bộ các thiết bị
-     mới và cũ, bảo đảm không có lỗi hồi quy.
-5. Kế thừa Trọn vẹn Phân hệ Kết nối Từ xa & Phân tích Thông minh:
+TÍNH NỔI BẬT (v1.8.5):
+1. Tách Chuẩn Độc Lập cho Dell Controller IOM `XR0PC` (`module/extract_iom_6ghwj.py`):
+   - Phân biệt rạch ròi giữa `IOM 6GHWJ` (`6GHWJ`) và `IOM XR0PC` (`XR0PC`), gán đúng nhãn
+     `Product_Family=IOM XR0PC` khi nhận diện qua PN metadata, tên gói log hoặc PCD.
+   - Bóc tách `FW_VPD.txt` (148 dòng, CRLF, không có dòng trống cuối file) chuẩn xác theo
+     mẫu `XR0PC`: 9 dòng Step 02 `|0250|Canister firmware..CPLD` (gán `ctrla`/`ctrlb` qua
+     `/dev/sg1`/`/dev/sg2`), giữ nguyên timestamp gốc ở các khối `FW match: Component: <ctrl>`,
+     dòng 40 trống sạch (`""`), `VPD 49 (1) - Canister Customer`, và đầy đủ bảng
+     `Checking <ctrl> customer VPD (ID = 49)` tới hết đường kẻ sau `fru_description`.
+   - Bảo toàn 100% hành vi và byte đầu ra của `IOM 6GHWJ`.
+2. Mở rộng Bộ Kiểm Thử Tự Động Toàn Diện (96/96 Unit Tests Pass):
+   - Bổ sung 3 unit tests trong `tests/test_iom_xr0pc_reports.py`, nâng tổng số lên 96 tests
+     kiểm chứng 100% byte-for-byte SHA256 cho toàn bộ các thiết bị mới và cũ.
+3. Kiến trúc Module hóa Tinh gọn 17 Submodules (`module/`) & Hỗ trợ Đa Dòng Thiết Bị:
+   - Hỗ trợ trọn bộ 7 dòng HPE MSA 2070 (`P61070-001`, `S1H41-62001`, `S1H42-62001`,
+     `S1H44-62001`, `S1H47-62001`, `S1H48-62001`, `S3T80-62001`) cùng hệ sinh thái Dell
+     5U (`W47DG`, `7PNTN`, `F8JVR`), Fan 5U (`11JVX`), 2U12 (`G1JNY`/`WTK5R`), và IOM
+     (`RPC73`, `9D57G`, `6GHWJ`, `XR0PC`).
+4. Kế thừa Trọn vẹn Phân hệ Kết nối Từ xa & Phân tích Thông minh:
    - Kết nối trực tiếp hoặc qua Indirect Bridge `172.21.168.241` -> `172.19.*.*`.
    - Selective Fast Fetch (1–3 giây), lưu báo cáo tập trung tại `<App_Dir>/reports/<Target_SN>/`.
    - Bảng kết quả lọc thông minh P/F, phân tích Cycle Time (`Cycle_Time_Summary.csv`),

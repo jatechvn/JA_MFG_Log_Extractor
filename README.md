@@ -1,6 +1,6 @@
 # JA_MFG_Log_Extractor
 
-![Version](https://img.shields.io/badge/version-1.8.4-blue)
+![Version](https://img.shields.io/badge/version-1.8.5-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/license-Proprietary-orange)
@@ -18,7 +18,7 @@
 | **Chassis 5U Dell (F8JVR)** | `SGF...` / `F8JVR` | `FW.txt`, `VPD.txt` | Dell 5U84 Chassis (PN F8JVR). Trích xuất `FW.txt` (36 dòng: 27 dòng Step 07 + 8 dòng `gncli exp:0..7 set_ebodvpd 2`) và `VPD.txt` (290 dòng: VPD 16/18, 8 khối Canister VPD 48, 5 khối `set_midplanevpd`, 15 trường Customer VPD 18, 5 khối Fan VPD 122–126). |
 | **Dell Fan 5U (11JVX)** | `FTV...` / `11JVX` | `FW_VPD.txt` | Gói 5 quạt Dell 5U (`fan0..fan4`). Tự tách đủ 5 SN khi quét batch; xuất `FW_VPD.txt` (28 dòng = 10 dòng Fan Controller Step 07 + khối VPD 122–126 Step 06) cho từng SN quạt. |
 | **Chassis 2U12 Dell (G1JNY / WTK5R)** | `SGF...` / `G1JNY` / `WTK5R` | `FW_VPD.txt` | Dell 2U12 Chassis. Xuất `FW_VPD.txt` (129 dòng: 3 dòng Midplane Step 07, VPD 18 `0000..00d0` + `0340..03a0`, bảng Customer VPD 18 tới hết `fru_description` kèm đối chiếu `serial_number`). |
-| **IOM 6GHWJ / XR0PC** | `SAF...` / `6GHWJ` / `XR0PC` | `FW_VPD.txt` | Dell Controller IOM `6GHWJ`. Xuất `FW_VPD.txt` (148 dòng: 9 dòng Canister FW + `FW match` Step 02, VPD 49 Step 07 + bảng Customer VPD tới hết `fru_description`). |
+| **IOM 6GHWJ & XR0PC** | `SAF...` / `6GHWJ` / `XR0PC` | `FW_VPD.txt` | Dell Controller IOM. Xuất `FW_VPD.txt` (148 dòng: 9 dòng Canister FW + `FW match` Step 02, VPD 49 Step 07 + bảng Customer VPD tới hết `fru_description`; `6GHWJ` bỏ timestamp kèm dòng 40 `\t`, `XR0PC` giữ timestamp Step 02 kèm dòng 40 trống sạch). |
 | **HPE MSA IO Controller** | `P61070-001` (`1VAD4YB...`, `2MXD2YG...`) | `FW.txt`, `FW_RAW.md` | HPE MSA 2070 FC Controller theo Section 4 FAIR. Xuất `FW.txt` (chuẩn CLI 5 lệnh không dính cột) và `FW_RAW.md` (bảng Markdown `Versions` 2 cột và dump YAML lọc theo SN đích). |
 | **HPE MSA Chassis LFF** | `S1H41-62001` (`1VAD4ZB...`, `ACVD1DW...`) | `FW.txt`, `FW_RAW.md` | HPE MSA 2070 FC LFF Chassis theo Section 4 FAIR Rev D. Xuất `FW.txt` (đầy đủ 7 lệnh chuẩn, `show fru detail`, `show fru secrets detail`, 2 Controller A & B, Ports A & B) và `FW_RAW.md`. |
 | **HPE MSA Chassis 16Gb SFF** | `S1H42-62001` (`1VAD4ZB...`, `2MXD3DG...`) | `FW.txt`, `FW_RAW.md` | HPE MSA 2070 16Gb FC SFF Chassis theo Section 4 FAIR. Xuất `FW.txt` (8 lệnh chuẩn gồm `show frus secrets detail`, 24 SFF slots, 16Gb FC ports, `show advanced-settings`) và `FW_RAW.md`. |
@@ -34,8 +34,12 @@
 
 ---
 
-## 🚀 Tính năng nổi bật (v1.8.4)
+## 🚀 Tính năng nổi bật (v1.8.5)
 
+- 🎯 **Chuẩn hóa Độc lập cho Dell Controller IOM `XR0PC` (`module/extract_iom_6ghwj.py`)**:
+  - Phân tách rạch ròi nhãn `IOM XR0PC` với `IOM 6GHWJ`; hỗ trợ mapping `/dev/sg1`/`/dev/sg2` -> `ctrla`/`ctrlb`, giữ nguyên timestamp gốc ở các khối `FW match` Step 02 và dòng 40 trống sạch theo mẫu chuẩn `XR0PC` (148 dòng), bảo toàn 100% đầu ra của `6GHWJ`.
+- 🧪 **Mở rộng Bộ Kiểm Thử Tự Động Toàn Diện (96 Unit Tests)**:
+  - Bổ sung `tests/test_iom_xr0pc_reports.py` (3 unit tests), nâng tổng số lên 96 tests vượt qua 100% byte-for-byte SHA256.
 - ⚡ **Mở rộng Hệ Sinh Thái Dell Chassis, Fan & IOM (`F8JVR`, `11JVX`, `G1JNY`/`WTK5R`, `6GHWJ`)**:
   - **Dell 5U84 `F8JVR`**: Hỗ trợ `FW.txt` (36 dòng) và `VPD.txt` (290 dòng) kèm 8 dòng `gncli exp:0..7 set_ebodvpd 2`.
   - **Dell Fan 5U `11JVX`**: Tự tách 5 SN quạt (`fan0..fan4`) khi quét batch và xuất `FW_VPD.txt` (28 dòng).
@@ -138,7 +142,7 @@ JA_MFG_Log_Extractor/
 │   ├── ip_utils.py          # Chuẩn hóa IP rút gọn (116.174 / 116174 -> 172.19.116.174)
 │   ├── winrm_socket.py      # Socket-like adapter cho WinRM Bridge
 │   └── winrm_bridge.ps1     # Kịch bản PowerShell TCP Bridge trên trạm trung gian
-├── tests/                   # Bộ 93 kiểm thử tự động toàn diện
+├── tests/                   # Bộ 96 kiểm thử tự động toàn diện
 ├── config_sample.json       # Mẫu cấu hình kết nối từ xa (sao chép thành config.json)
 ├── Chay_Tool_Log.bat        # Trình khởi chạy thích ứng Windows
 ├── mau_danh_sach_log.csv    # File CSV mẫu cho chế độ xử lý hàng loạt

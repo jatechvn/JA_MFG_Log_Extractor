@@ -210,6 +210,7 @@ def validate_extracted_reports(unit_type, saved_paths):
         "Chas 2U12": 1,
         "Chassis": 1,
         "IOM 6GHWJ": 1,
+        "IOM XR0PC": 1,
         "IOM RPC73": 1,
         "PSU 2U": 1,
         "PSU 5U": 1,

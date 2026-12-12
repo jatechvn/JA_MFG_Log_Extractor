@@ -1,8 +1,8 @@
-# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.8.4
+# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.8.5
 
 Tài liệu hướng dẫn chi tiết các thao tác vận hành, cấu hình kết nối từ xa (Indirect Bridge) và sử dụng công cụ **JA_MFG_Log_Extractor** dành cho kỹ sư kiểm thử (TE), kỹ sư sản xuất (PE), kỹ sư phân tích lỗi (FA) và nhân viên vận hành trạm test.
 
-### Thao tác mới trong v1.8.4
+### Thao tác mới trong v1.8.5
 
 - **Kiến trúc Module hóa (`module/`)**: Phân tách rõ ràng 17 module độc lập (`log_io`, `extract_chassis_5u`, `extract_chassis_2u12`, `extract_fan_5u`, `extract_iom_6ghwj`, `extract_rpc73`, `extract_psu`, `extract_juno`, `extract_basic`, `extract_p61070`, `extract_s1h41`, `extract_s1h42`, `extract_s1h44`, `extract_s1h47`, `extract_s1h48`, `extract_s3t80`, `reporting`, `console_style`, `extraction_workflows`, `cli_ui`), bảo toàn tương thích tuyệt đối cho CLI và launcher.
 - **Hỗ trợ Dòng Sản phẩm HPE MSA 2070 (FAIR)**:
@@ -63,7 +63,7 @@ Khi khởi động, màn hình menu chính hiển thị 7 lựa chọn. Toàn b�
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────┐
-│  CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS) - v1.8.4  │
+│  CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS) - v1.8.5  │
 └─────────────────────────────────────────────────────────────────────┘
 
 Vui lòng chọn chế độ làm việc:
@@ -118,7 +118,7 @@ Vui lòng chọn chế độ làm việc:
 
 - **IO Controller chuẩn (`SAF...`)**: `FW.txt`, `VPD.txt`.
 - **IO HPE MSA (`P61070-001`)**: nhận diện theo PN trong metadata hoặc tên gói log (kèm SN 10 ký tự như `1VAD4YB000`/`1VAD4YB007`, `2MXD2YG0S0`/`2MXD2YG0S2`). Sinh 2 tệp `FW.txt` (định dạng MSA CLI theo Section 4 FAIR) và `FW_RAW.md` (dữ liệu thô `key: value` + bảng Markdown 2 cột `Versions`). Gồm đúng 5 lệnh: `# show firmware-bundles`, `# show system`, `# show frus detail`, `# show configuration` (giữ bảng `Versions` 2 cột A & B sạch không dính cột, các phần còn lại lọc riêng Controller/IOM/Expander/Ports/FRU của SN đích) từ step `test_mfg_restore_default_setting`, và `# show certificates` sau reset cuối cùng từ step `test_restore_defaults_factory_remove_certs` kèm đúng dòng trạng thái thật trong log.
-- **IOM 6GHWJ / XR0PC (`SAF...` DELL CONTROLLER)**: nhận diện theo PN `6GHWJ` (`06GHWJ`/`DH-6GHWJ`) trong metadata, tên gói log hoặc PCD `Initializing PCD Object - 6GHWJ` ở Step 07 (`vpd_validation`). Sinh 1 tệp `FW_VPD.txt` (148 dòng, không có CRLF cuối file): 9 dòng `|0250|Canister firmware`..`CPLD` (gán theo `/dev/sg2` `ctrla` vs `/dev/sg3` `ctrlb`) + bảng `|0573|FW match` (Step 02) + ký tự tab `\t` phân tách + `VPD 49 (1) - Canister Customer` (`0000:`–`00d0:`, dòng trống, `0360:`–`03b0:`) + bảng `Checking <ctrl> customer VPD (ID = 49)` đến hết đường kẻ sau `fru_description` (khớp SN đích).
+- **IOM 6GHWJ & XR0PC (`SAF...` DELL CONTROLLER)**: nhận diện theo PN `6GHWJ` hoặc `XR0PC` (hỗ trợ `0`/`DH-`) trong metadata, tên gói log hoặc PCD `Initializing PCD Object` ở Step 07 (`vpd_validation`). Cả hai xuất 1 tệp `FW_VPD.txt` (148 dòng, không có CRLF cuối file): 9 dòng `|0250|Canister firmware`..`CPLD` (gán `ctrla`/`ctrlb` theo mapping thiết bị Step 02), bảng `FW match` (Step 02 — `6GHWJ` bỏ tiền tố timestamp kèm dòng 40 `\t`; `XR0PC` giữ nguyên timestamp Step 02 kèm dòng 40 trống sạch), khối `VPD 49 (1) - Canister Customer` (`0000:`–`00d0:`, dòng trống, `0360:`–`03b0:`) và bảng `Checking <ctrl> customer VPD (ID = 49)` đến hết đường kẻ sau `fru_description` (khớp SN đích).
 - **IOM RPC73 / 9D57G (`SAF...` có VPD 49 chứa 'RPC73')**: Dòng SP ưu tiên PN trong tên gói log. Báo cáo `FW_VPD.txt`. Với log dùng mã `|3898|`, chọn canister theo SN trong VPD 49: PN `RPC73` và `9D57G` lấy bảng validation đến hết dấu phân cách sau `fru_description` (140 dòng theo mẫu hiện hành), giữ CRLF ở cuối file. Log kiểu cũ giữ báo cáo 139 dòng.
 - **Chassis 5U Dell (`SGF...` / `W47DG` / `5U84`)**: `FW.txt` (21 dòng), `VPD.txt` (216 dòng).
 - **Chassis 5U Dell (`7PNTN`)**: nhận diện theo PN trong metadata hoặc tên gói log. `FW.txt` (31 dòng) thêm 5 cặp Fan Controller từ step 07 trước phần Sled. `VPD.txt` (260 dòng theo mẫu) lấy VPD 16 đến `0090`, VPD 18 đến `00a0` rồi thêm `0360`/`0370`, WWN và các nhóm Customer VPD 18 từ step 07. Từ step 06 lấy cột trái `0000:`–`0050:` của cả 8 Canister VPD 48 và 5 Fan VPD `122–126`, giữ offset. Các mã của Customer VPD được giữ nguyên. Nếu dữ liệu bắt buộc thiếu hoặc mâu thuẫn, công cụ báo lỗi trước khi ghi báo cáo.

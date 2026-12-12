@@ -1,4 +1,4 @@
-"""Dell Controller IOM 6GHWJ (XR0PC) FW_VPD.txt extraction."""
+"""Dell Controller IOM 6GHWJ & XR0PC FW_VPD.txt extraction."""
 
 import os
 import re
@@ -7,6 +7,8 @@ from .extract_rpc73 import find_rpc73_fw_step_dir
 from .log_io import clean_log_lines, find_step_dir, get_log_package_pn, to_long_path
 
 IOM_6GHWJ_PART_NUMBER = "6GHWJ"
+IOM_XR0PC_PART_NUMBER = "XR0PC"
+IOM_ME5_EBOD_PART_NUMBERS = (IOM_6GHWJ_PART_NUMBER, IOM_XR0PC_PART_NUMBER)
 IOM_6GHWJ_REPORT_NAME = "FW_VPD.txt"
 
 _VPD49_LOW_OFFSETS = tuple(range(0x0000, 0x00E0, 0x10))
@@ -15,27 +17,33 @@ _VPD49_ALL_OFFSETS = _VPD49_LOW_OFFSETS + _VPD49_HIGH_OFFSETS
 _CHECK_VPD49_HEADER = re.compile(r"^\|3898\|Checking (ctrl[ab]) customer VPD \(ID = 49\)")
 
 
-def _normalize_6ghwj_pn(pn):
-    """Normalize Dell 6GHWJ part numbers (supports optional 0-prefix and DH- prefix)."""
+def _normalize_me5_iom_pn(pn):
+    """Normalize Dell 6GHWJ / XR0PC part numbers (supports optional 0-prefix and DH- prefix)."""
     token = (pn or "").strip().upper()
     if token.startswith("DH-"):
         token = token[3:]
-    if token == "06GHWJ":
-        token = "6GHWJ"
-    return IOM_6GHWJ_PART_NUMBER if token == IOM_6GHWJ_PART_NUMBER else ""
+    if len(token) == 6 and token.startswith("0") and token[1:] in IOM_ME5_EBOD_PART_NUMBERS:
+        token = token[1:]
+    return token if token in IOM_ME5_EBOD_PART_NUMBERS else ""
 
 
-def check_is_iom_6ghwj(test_results_dir=None, folder_name="", part_number=""):
-    """Return True when package metadata, folder name, or Step 07 PCD identifies IOM 6GHWJ."""
-    if _normalize_6ghwj_pn(part_number):
-        return True
+def detect_iom_me5_pn(test_results_dir=None, folder_name="", part_number=""):
+    """Return canonical PN ('6GHWJ' or 'XR0PC') when package/metadata/PCD identifies Dell ME5 IOM."""
+    pn_norm = _normalize_me5_iom_pn(part_number)
+    if pn_norm:
+        return pn_norm
 
     pkg_pn = get_log_package_pn(folder_name or "")
-    if _normalize_6ghwj_pn(pkg_pn):
-        return True
+    pkg_norm = _normalize_me5_iom_pn(pkg_pn)
+    if pkg_norm:
+        return pkg_norm
 
-    if re.search(r"(?<![A-Z0-9])(?:DH-|0)?6GHWJ(?![A-Z0-9])", (folder_name or "").upper()):
-        return True
+    m_tok = re.search(
+        r"(?<![A-Z0-9])(?:DH-|0)?(6GHWJ|XR0PC)(?![A-Z0-9])",
+        (folder_name or "").upper(),
+    )
+    if m_tok:
+        return m_tok.group(1)
 
     pn_clean = (part_number or "").strip().upper()
     if (not pn_clean or pn_clean == "-") and not pkg_pn and test_results_dir:
@@ -46,16 +54,41 @@ def check_is_iom_6ghwj(test_results_dir=None, folder_name="", part_number=""):
             if os.path.isfile(long_p):
                 with open(long_p, "r", encoding="utf-8", errors="ignore") as f:
                     content = f.read(32768)
-                if re.search(
-                    r"Initializing PCD Object - 6GHWJ\b|"
-                    r"key=pn[^\r\n]*=>\s*'(?:DH-|0)?6GHWJ'",
+                m_pcd = re.search(
+                    r"Initializing PCD Object - (6GHWJ|XR0PC)\b|"
+                    r"key=pn[^\r\n]*=>\s*'(?:DH-|0)?(6GHWJ|XR0PC)'",
                     content,
                     re.IGNORECASE,
-                ):
-                    return True
+                )
+                if m_pcd:
+                    return (m_pcd.group(1) or m_pcd.group(2)).upper()
         except Exception:
             pass
-    return False
+    return ""
+
+
+def check_is_iom_6ghwj(test_results_dir=None, folder_name="", part_number=""):
+    """Return True when package metadata, folder name, or Step 07 PCD identifies IOM 6GHWJ."""
+    return (
+        detect_iom_me5_pn(
+            test_results_dir=test_results_dir,
+            folder_name=folder_name,
+            part_number=part_number,
+        )
+        == IOM_6GHWJ_PART_NUMBER
+    )
+
+
+def check_is_iom_xr0pc(test_results_dir=None, folder_name="", part_number=""):
+    """Return True when package metadata, folder name, or Step 07 PCD identifies IOM XR0PC."""
+    return (
+        detect_iom_me5_pn(
+            test_results_dir=test_results_dir,
+            folder_name=folder_name,
+            part_number=part_number,
+        )
+        == IOM_XR0PC_PART_NUMBER
+    )
 
 
 def extract_iom_6ghwj_vpd49(s7_lines, target_sn):
@@ -140,7 +173,7 @@ def detect_iom_6ghwj_controller_from_vpd(s7_lines, target_sn):
     return extract_iom_6ghwj_vpd49(s7_lines, target_sn)[0]
 
 
-def _extract_step02_canister_fw_and_match(s2_lines, controller):
+def _extract_step02_canister_fw_and_match(s2_lines, controller, raw_lines=None):
     """Extract 9-line Canister FW status and FW match blocks for `controller` from Step 02."""
     dev_to_ctrl = {}
     cur_dev = None
@@ -177,18 +210,20 @@ def _extract_step02_canister_fw_and_match(s2_lines, controller):
     if not sec1 or len(sec1) < 9 or not sec1[-1].startswith("|0250|Canister CPLD"):
         raise ValueError(f"IOM 6GHWJ Step 02: missing 9-line Canister firmware block for {controller}")
 
+    src_lines = raw_lines if raw_lines is not None else s2_lines
     sec2_rounds = []
     i = 0
     while i < len(s2_lines):
         if f"|0573|FW match: Component: {controller}" in s2_lines[i]:
             round_lines = []
             while i < len(s2_lines):
-                row = s2_lines[i].rstrip("\r\n")
-                if "|0573|FW match: Component:" in row and controller not in row:
+                clean_row = s2_lines[i].rstrip("\r\n")
+                if "|0573|FW match: Component:" in clean_row and controller not in clean_row:
                     break
-                if "|0589|Files to load:" in row or "|0586|Component FW" in row or "|1117|mismatch:" in row:
+                if "|0589|Files to load:" in clean_row or "|0586|Component FW" in clean_row or "|1117|mismatch:" in clean_row:
                     break
-                round_lines.append(row)
+                out_row = src_lines[i].rstrip("\r\n") if i < len(src_lines) else clean_row
+                round_lines.append(out_row)
                 i += 1
             while round_lines and round_lines[-1] == "":
                 round_lines.pop()
@@ -207,23 +242,31 @@ def _extract_step02_canister_fw_and_match(s2_lines, controller):
     return sec1, sec2
 
 
-def extract_iom_6ghwj_logs(test_results_dir, target_sn):
-    """Extract 148-line FW_VPD.txt and controller ('ctrla'/'ctrlb') for IOM 6GHWJ."""
+def extract_iom_6ghwj_logs(test_results_dir, target_sn, *, part_number=IOM_6GHWJ_PART_NUMBER):
+    """Extract 148-line FW_VPD.txt and controller ('ctrla'/'ctrlb') for IOM 6GHWJ or XR0PC."""
+    pn = _normalize_me5_iom_pn(part_number) or IOM_6GHWJ_PART_NUMBER
     fw_step_dir = find_rpc73_fw_step_dir(test_results_dir)
-    s2_lines = clean_log_lines(os.path.join(fw_step_dir, "debug.log"))
+    s2_log_path = os.path.join(fw_step_dir, "debug.log")
+    s2_lines = clean_log_lines(s2_log_path)
+
+    s2_raw_lines = None
+    if pn == IOM_XR0PC_PART_NUMBER:
+        with open(to_long_path(s2_log_path), "r", encoding="utf-8", errors="ignore") as f:
+            s2_raw_lines = f.readlines()
 
     vpd_step_dir = find_step_dir(test_results_dir, "vpd_validation")
     s7_lines = clean_log_lines(os.path.join(vpd_step_dir, "debug.log"))
 
     controller, sec3_low, sec3_high, sec4 = extract_iom_6ghwj_vpd49(s7_lines, target_sn)
-    sec1, sec2 = _extract_step02_canister_fw_and_match(s2_lines, controller)
+    sec1, sec2 = _extract_step02_canister_fw_and_match(s2_lines, controller, raw_lines=s2_raw_lines)
 
-    # Golden sample FW_VPD.txt uses '\t' on line 40 between Step 02 FW match and VPD 49.
+    # 6GHWJ sample uses '\t' on line 40; XR0PC uses a blank line after timestamped FW match.
+    sec2_sep = "\n" if pn == IOM_XR0PC_PART_NUMBER else "\t\n"
     out_lines = (
         [line + "\n" for line in sec1]
         + ["\n"]
         + [line + "\n" for line in sec2]
-        + ["\t\n"]
+        + [sec2_sep]
         + [line + "\n" for line in sec3_low]
         + ["\n"]
         + [line + "\n" for line in sec3_high]
@@ -231,3 +274,8 @@ def extract_iom_6ghwj_logs(test_results_dir, target_sn):
         + [line + "\n" for line in sec4]
     )
     return out_lines, controller
+
+
+def extract_iom_xr0pc_logs(test_results_dir, target_sn):
+    """Extract 148-line FW_VPD.txt and controller ('ctrla'/'ctrlb') for IOM XR0PC."""
+    return extract_iom_6ghwj_logs(test_results_dir, target_sn, part_number=IOM_XR0PC_PART_NUMBER)
