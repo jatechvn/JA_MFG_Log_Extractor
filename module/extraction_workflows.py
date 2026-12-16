@@ -13,11 +13,15 @@ from .extract_basic import extract_chassis_vpd, extract_fw, extract_vpd
 from .extract_chassis_2u12 import (
     CHASSIS_2U12_REPORT_NAME,
     check_is_chassis_2u12,
+    check_is_chassis_2u24,
     detect_chassis_2u12_pn,
+    detect_chassis_2u24_pn,
     extract_chassis_2u12_logs,
+    extract_chassis_2u24_logs,
 )
 from .extract_chassis_5u import check_is_chassis_5u_dell, detect_chassis_5u_pn, extract_chassis_5u_dell_logs
 from .extract_fan_5u import (
+    FAN_5U_11JVX_PART_NUMBER,
     FAN_5U_REPORT_NAME,
     check_is_fan_5u_11jvx,
     extract_fan_5u_11jvx_logs,
@@ -32,42 +36,49 @@ from .extract_iom_6ghwj import (
 from .extract_juno import extract_chassis_4u_logs
 from .extract_p61070 import (
     P61070_CLI_REPORT_NAME,
+    P61070_PART_NUMBER,
     P61070_RAW_REPORT_NAME,
     check_is_p61070,
     extract_p61070_logs,
 )
 from .extract_s1h41 import (
     S1H41_CLI_REPORT_NAME,
+    S1H41_PART_NUMBER,
     S1H41_RAW_REPORT_NAME,
     check_is_s1h41,
     extract_s1h41_logs,
 )
 from .extract_s1h42 import (
     S1H42_CLI_REPORT_NAME,
+    S1H42_PART_NUMBER,
     S1H42_RAW_REPORT_NAME,
     check_is_s1h42,
     extract_s1h42_logs,
 )
 from .extract_s1h44 import (
     S1H44_CLI_REPORT_NAME,
+    S1H44_PART_NUMBER,
     S1H44_RAW_REPORT_NAME,
     check_is_s1h44,
     extract_s1h44_logs,
 )
 from .extract_s1h47 import (
     S1H47_CLI_REPORT_NAME,
+    S1H47_PART_NUMBER,
     S1H47_RAW_REPORT_NAME,
     check_is_s1h47,
     extract_s1h47_logs,
 )
 from .extract_s1h48 import (
     S1H48_CLI_REPORT_NAME,
+    S1H48_PART_NUMBER,
     S1H48_RAW_REPORT_NAME,
     check_is_s1h48,
     extract_s1h48_logs,
 )
 from .extract_s3t80 import (
     S3T80_CLI_REPORT_NAME,
+    S3T80_PART_NUMBER,
     S3T80_RAW_REPORT_NAME,
     check_is_s3t80,
     extract_s3t80_logs,
@@ -78,6 +89,8 @@ from .log_io import (
     clean_log_lines,
     find_step_dir,
     find_test_results_dir,
+    format_report_filename,
+    format_unit_folder_name,
     from_long_path,
     get_default_downloads_dir,
     get_default_reports_dir,
@@ -186,6 +199,18 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             and not is_chassis_s3t80
             and check_is_chassis_2u12(test_results_dir, folder_name, part_number)
         )
+        is_chassis_2u24 = (
+            not is_fan_5u
+            and not is_chassis_5u_dell
+            and not is_chassis_2u12
+            and not is_chassis_s1h41
+            and not is_chassis_s1h42
+            and not is_chassis_s1h44
+            and not is_chassis_s1h47
+            and not is_chassis_s1h48
+            and not is_chassis_s3t80
+            and check_is_chassis_2u24(test_results_dir, folder_name, part_number)
+        )
         iom_me5_pn = (
             ""
             if (
@@ -193,6 +218,7 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
                 or is_fan_5u
                 or is_chassis_5u_dell
                 or is_chassis_2u12
+                or is_chassis_2u24
                 or is_chassis_s1h41
                 or is_chassis_s1h42
                 or is_chassis_s1h44
@@ -213,6 +239,7 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             and target_sn.startswith("SGF")
             and not is_chassis_5u_dell
             and not is_chassis_2u12
+            and not is_chassis_2u24
         )
         is_chassis = is_chassis_2u or is_chassis_4u or is_chassis_5u_dell or is_chassis_s1h41 or is_chassis_s1h42 or is_chassis_s1h44 or is_chassis_s1h47 or is_chassis_s1h48 or is_chassis_s3t80
 
@@ -223,23 +250,31 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
 
         if is_chassis_4u:
             unit_type = "Chassis 4U"
+            pn_4u = part_number if part_number not in ("", "-") else get_log_package_pn(folder_name)
             log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ CHASSIS 4U]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Chassis 4U (Juno){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
-            out_dir, saved_paths = extract_chassis_4u_logs(working_input_dir, target_sn, output_base_raw)
+            out_dir, saved_paths = extract_chassis_4u_logs(working_input_dir, target_sn, output_base_raw, part_number=pn_4u)
             log_print(f"{Color.BRIGHT_GREEN}✔ Đã tạo {len(saved_paths)} file báo cáo Chassis 4U tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {out_dir}{Color.RESET}")
 
         elif is_fan_5u:
             out_lines, unit_id = extract_fan_5u_11jvx_logs(test_results_dir, target_sn)
-            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root)
+            out_dir, _ = resolve_output_paths(
+                output_base_raw,
+                target_sn,
+                is_chassis=False,
+                unit_root=logical_unit_root,
+                part_number=FAN_5U_11JVX_PART_NUMBER,
+            )
             unit_type = "Fan 5U"
             controller = unit_id
             fan_num = int(unit_id[3:]) + 1
             log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ DELL FAN 5U 11JVX]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Dell Fan 5U (11JVX){Color.RESET} │ Slot: {Color.YELLOW}{unit_id} (Fan {fan_num}){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
 
-            fan_out_path = os.path.join(out_dir, FAN_5U_REPORT_NAME)
+            fan_report_name = format_report_filename("single", target_sn)
+            fan_out_path = os.path.join(out_dir, fan_report_name)
             write_extracted_file(fan_out_path, out_lines, trim_last_newline=True)
             saved_paths.append(fan_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {FAN_5U_REPORT_NAME} ({len(out_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {fan_report_name} ({len(out_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fan_out_path}{Color.RESET}")
 
         elif is_chassis_5u_dell:
@@ -252,148 +287,192 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
 
         elif is_chassis_2u12:
             out_lines, vpd_log_path = extract_chassis_2u12_logs(test_results_dir, target_sn)
-            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root)
+            pn_label = detect_chassis_2u12_pn(test_results_dir, folder_name, part_number)
+            out_dir, _ = resolve_output_paths(
+                output_base_raw,
+                target_sn,
+                is_chassis=False,
+                unit_root=logical_unit_root,
+                part_number=pn_label,
+            )
             unit_type = "Chas 2U12"
             controller = "-"
-            pn_label = detect_chassis_2u12_pn(test_results_dir, folder_name, part_number)
             log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ DELL CHASSIS 2U12 {pn_label}]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Dell 2U12 ({pn_label}){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
             log_print(f"{Color.BLUE}📂 Log nguồn:{Color.RESET} {Color.GRAY}{vpd_log_path}{Color.RESET}")
 
-            fw_vpd_out_path = os.path.join(out_dir, CHASSIS_2U12_REPORT_NAME)
+            report_name = format_report_filename("single", target_sn)
+            fw_vpd_out_path = os.path.join(out_dir, report_name)
             write_extracted_file(fw_vpd_out_path, out_lines, trim_last_newline=False)
             saved_paths.append(fw_vpd_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {CHASSIS_2U12_REPORT_NAME} ({len(out_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {report_name} ({len(out_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_vpd_out_path}{Color.RESET}")
+
+        elif is_chassis_2u24:
+            out_lines, vpd_log_path = extract_chassis_2u24_logs(test_results_dir, target_sn)
+            pn_label = detect_chassis_2u24_pn(test_results_dir, folder_name, part_number)
+            out_dir, chassis_file_path = resolve_output_paths(
+                output_base_raw,
+                target_sn,
+                is_chassis=True,
+                unit_root=logical_unit_root,
+                part_number=pn_label,
+            )
+            unit_type = "Chas 2U24"
+            controller = "-"
+            log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ DELL CHASSIS 2U24 {pn_label}]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Dell 2U24 ({pn_label}){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
+            log_print(f"{Color.BLUE}📂 Log nguồn:{Color.RESET} {Color.GRAY}{vpd_log_path}{Color.RESET}")
+
+            write_extracted_file(chassis_file_path, out_lines, trim_last_newline=True)
+            saved_paths.append(chassis_file_path)
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {os.path.basename(chassis_file_path)} ({len(out_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"  {Color.BOLD}{Color.WHITE}➜ {chassis_file_path}{Color.RESET}")
 
         elif iom_me5_pn:
             out_lines, controller = extract_iom_6ghwj_logs(test_results_dir, target_sn, part_number=iom_me5_pn)
-            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root)
+            out_dir, _ = resolve_output_paths(
+                output_base_raw,
+                target_sn,
+                is_chassis=False,
+                unit_root=logical_unit_root,
+                part_number=iom_me5_pn,
+            )
             unit_type = f"IOM {iom_me5_pn}"
             log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ {unit_type}]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}{unit_type} (DELL CONTROLLER){Color.RESET} │ Controller: {Color.YELLOW}{controller}{Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
 
-            fw_vpd_out_path = os.path.join(out_dir, IOM_6GHWJ_REPORT_NAME)
+            report_name = format_report_filename("single", target_sn)
+            fw_vpd_out_path = os.path.join(out_dir, report_name)
             write_extracted_file(fw_vpd_out_path, out_lines, trim_last_newline=True)
             saved_paths.append(fw_vpd_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {IOM_6GHWJ_REPORT_NAME} ({len(out_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {report_name} ({len(out_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_vpd_out_path}{Color.RESET}")
 
         elif is_chassis_s1h41:
             cli_lines, raw_lines = extract_s1h41_logs(test_results_dir, target_sn)
-            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root)
+            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=S1H41_PART_NUMBER)
             unit_type = "Chas S1H41"
             controller = "-"
             log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ CHASSIS HPE MSA S1H41-62001]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Chas S1H41 (MSA 2070 FC LFF){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
 
-            fw_out_path = os.path.join(out_dir, S1H41_CLI_REPORT_NAME)
+            fw_name = format_report_filename("fw", target_sn)
+            fw_out_path = os.path.join(out_dir, fw_name)
             write_extracted_file(fw_out_path, cli_lines, trim_last_newline=True)
             saved_paths.append(fw_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {S1H41_CLI_REPORT_NAME} ({len(cli_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {fw_name} ({len(cli_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_out_path}{Color.RESET}")
 
-            raw_out_path = os.path.join(out_dir, S1H41_RAW_REPORT_NAME)
+            raw_name = format_report_filename("fw_raw", target_sn)
+            raw_out_path = os.path.join(out_dir, raw_name)
             write_extracted_file(raw_out_path, raw_lines, trim_last_newline=True)
             saved_paths.append(raw_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {S1H41_RAW_REPORT_NAME} ({len(raw_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {raw_name} ({len(raw_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {raw_out_path}{Color.RESET}")
 
         elif is_chassis_s3t80:
             cli_lines, raw_lines = extract_s3t80_logs(test_results_dir, target_sn)
-            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root)
+            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=S3T80_PART_NUMBER)
             unit_type = "Chas S3T80"
             controller = "-"
             log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ CHASSIS HPE MSA S3T80-62001]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Chas S3T80 (MSA 2070 32Gb FC SFF){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
 
-            fw_out_path = os.path.join(out_dir, S3T80_CLI_REPORT_NAME)
+            fw_name = format_report_filename("fw", target_sn)
+            fw_out_path = os.path.join(out_dir, fw_name)
             write_extracted_file(fw_out_path, cli_lines, trim_last_newline=True)
             saved_paths.append(fw_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {S3T80_CLI_REPORT_NAME} ({len(cli_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {fw_name} ({len(cli_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_out_path}{Color.RESET}")
 
-            raw_out_path = os.path.join(out_dir, S3T80_RAW_REPORT_NAME)
+            raw_name = format_report_filename("fw_raw", target_sn)
+            raw_out_path = os.path.join(out_dir, raw_name)
             write_extracted_file(raw_out_path, raw_lines, trim_last_newline=True)
             saved_paths.append(raw_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {S3T80_RAW_REPORT_NAME} ({len(raw_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {raw_name} ({len(raw_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {raw_out_path}{Color.RESET}")
 
         elif is_chassis_s1h42:
             cli_lines, raw_lines = extract_s1h42_logs(test_results_dir, target_sn)
-            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root)
+            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=S1H42_PART_NUMBER)
             unit_type = "Chas S1H42"
             controller = "-"
             log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ CHASSIS HPE MSA S1H42-62001]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Chas S1H42 (MSA 2070 16Gb FC SFF){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
 
-            fw_out_path = os.path.join(out_dir, S1H42_CLI_REPORT_NAME)
+            fw_name = format_report_filename("fw", target_sn)
+            fw_out_path = os.path.join(out_dir, fw_name)
             write_extracted_file(fw_out_path, cli_lines, trim_last_newline=True)
             saved_paths.append(fw_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {S1H42_CLI_REPORT_NAME} ({len(cli_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {fw_name} ({len(cli_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_out_path}{Color.RESET}")
 
-            raw_out_path = os.path.join(out_dir, S1H42_RAW_REPORT_NAME)
+            raw_name = format_report_filename("fw_raw", target_sn)
+            raw_out_path = os.path.join(out_dir, raw_name)
             write_extracted_file(raw_out_path, raw_lines, trim_last_newline=True)
             saved_paths.append(raw_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {S1H42_RAW_REPORT_NAME} ({len(raw_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {raw_name} ({len(raw_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {raw_out_path}{Color.RESET}")
 
         elif is_chassis_s1h44:
             cli_lines, raw_lines = extract_s1h44_logs(test_results_dir, target_sn)
-            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root)
+            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=S1H44_PART_NUMBER)
             unit_type = "Chas S1H44"
             controller = "-"
             log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ CHASSIS HPE MSA S1H44-62001]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Chas S1H44 (MSA 2070 10/25GbE iSCSI SFF){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
 
-            fw_out_path = os.path.join(out_dir, S1H44_CLI_REPORT_NAME)
+            fw_name = format_report_filename("fw", target_sn)
+            fw_out_path = os.path.join(out_dir, fw_name)
             write_extracted_file(fw_out_path, cli_lines, trim_last_newline=True)
             saved_paths.append(fw_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {S1H44_CLI_REPORT_NAME} ({len(cli_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {fw_name} ({len(cli_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_out_path}{Color.RESET}")
 
-            raw_out_path = os.path.join(out_dir, S1H44_RAW_REPORT_NAME)
+            raw_name = format_report_filename("fw_raw", target_sn)
+            raw_out_path = os.path.join(out_dir, raw_name)
             write_extracted_file(raw_out_path, raw_lines, trim_last_newline=True)
             saved_paths.append(raw_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {S1H44_RAW_REPORT_NAME} ({len(raw_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {raw_name} ({len(raw_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {raw_out_path}{Color.RESET}")
 
         elif is_chassis_s1h47:
             cli_lines, raw_lines = extract_s1h47_logs(test_results_dir, target_sn)
-            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root)
+            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=S1H47_PART_NUMBER)
             unit_type = "Chas S1H47"
             controller = "-"
             log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ CHASSIS HPE MSA S1H47-62001]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Chas S1H47 (MSA 2070 12Gb SAS LFF){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
 
-            fw_out_path = os.path.join(out_dir, S1H47_CLI_REPORT_NAME)
+            fw_name = format_report_filename("fw", target_sn)
+            fw_out_path = os.path.join(out_dir, fw_name)
             write_extracted_file(fw_out_path, cli_lines, trim_last_newline=True)
             saved_paths.append(fw_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {S1H47_CLI_REPORT_NAME} ({len(cli_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {fw_name} ({len(cli_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_out_path}{Color.RESET}")
 
-            raw_out_path = os.path.join(out_dir, S1H47_RAW_REPORT_NAME)
+            raw_name = format_report_filename("fw_raw", target_sn)
+            raw_out_path = os.path.join(out_dir, raw_name)
             write_extracted_file(raw_out_path, raw_lines, trim_last_newline=True)
             saved_paths.append(raw_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {S1H47_RAW_REPORT_NAME} ({len(raw_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {raw_name} ({len(raw_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {raw_out_path}{Color.RESET}")
 
         elif is_chassis_s1h48:
             cli_lines, raw_lines = extract_s1h48_logs(test_results_dir, target_sn)
-            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root)
+            out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=S1H48_PART_NUMBER)
             unit_type = "Chas S1H48"
             controller = "-"
             log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ CHASSIS HPE MSA S1H48-62001]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Chas S1H48 (MSA 2070 12Gb SAS SFF){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
 
-            fw_out_path = os.path.join(out_dir, S1H48_CLI_REPORT_NAME)
+            fw_name = format_report_filename("fw", target_sn)
+            fw_out_path = os.path.join(out_dir, fw_name)
             write_extracted_file(fw_out_path, cli_lines, trim_last_newline=True)
             saved_paths.append(fw_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {S1H48_CLI_REPORT_NAME} ({len(cli_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {fw_name} ({len(cli_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_out_path}{Color.RESET}")
 
-            raw_out_path = os.path.join(out_dir, S1H48_RAW_REPORT_NAME)
+            raw_name = format_report_filename("fw_raw", target_sn)
+            raw_out_path = os.path.join(out_dir, raw_name)
             write_extracted_file(raw_out_path, raw_lines, trim_last_newline=True)
             saved_paths.append(raw_out_path)
-            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {S1H48_RAW_REPORT_NAME} ({len(raw_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {raw_name} ({len(raw_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {raw_out_path}{Color.RESET}")
 
         else:
-            out_dir, chassis_file_path = resolve_output_paths(output_base_raw, target_sn, is_chassis, unit_root=logical_unit_root)
-
             if is_chassis_2u:
                 unit_type = "Chassis"
                 log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ CHASSIS 2U]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}Chassis (SGF){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
@@ -404,6 +483,14 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
                 clean_lines = clean_log_lines(vpd_log_path)
                 extracted_lines = extract_chassis_vpd(clean_lines)
 
+                pn_2u = part_number if part_number not in ("", "-") else get_log_package_pn(folder_name)
+                out_dir, chassis_file_path = resolve_output_paths(
+                    output_base_raw,
+                    target_sn,
+                    is_chassis=True,
+                    unit_root=logical_unit_root,
+                    part_number=pn_2u,
+                )
                 write_extracted_file(chassis_file_path, extracted_lines, trim_last_newline=True)
                 saved_paths.append(chassis_file_path)
                 log_print(f"{Color.BRIGHT_GREEN}✔ Đã tạo file báo cáo Chassis ({len(extracted_lines)} dòng) tại:{Color.RESET}")
@@ -415,29 +502,38 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
 
                 if is_p61070:
                     cli_lines, raw_lines, controller = extract_p61070_logs(test_results_dir, target_sn)
+                    out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=P61070_PART_NUMBER)
                     unit_type = "IO P61070"
                     log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ HPE MSA P61070-001]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}IO P61070 (MSA 2070 FC){Color.RESET} │ Controller: {Color.YELLOW}{controller}{Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
 
-                    fw_out_path = os.path.join(out_dir, P61070_CLI_REPORT_NAME)
+                    fw_name = format_report_filename("fw", target_sn)
+                    fw_out_path = os.path.join(out_dir, fw_name)
                     write_extracted_file(fw_out_path, cli_lines, trim_last_newline=True)
                     saved_paths.append(fw_out_path)
-                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {P61070_CLI_REPORT_NAME} ({len(cli_lines)} dòng) tại:{Color.RESET}")
+                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {fw_name} ({len(cli_lines)} dòng) tại:{Color.RESET}")
                     log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_out_path}{Color.RESET}")
 
-                    raw_out_path = os.path.join(out_dir, P61070_RAW_REPORT_NAME)
+                    raw_name = format_report_filename("fw_raw", target_sn)
+                    raw_out_path = os.path.join(out_dir, raw_name)
                     write_extracted_file(raw_out_path, raw_lines, trim_last_newline=True)
                     saved_paths.append(raw_out_path)
-                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {P61070_RAW_REPORT_NAME} ({len(raw_lines)} dòng) tại:{Color.RESET}")
+                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {raw_name} ({len(raw_lines)} dòng) tại:{Color.RESET}")
                     log_print(f"  {Color.BOLD}{Color.WHITE}➜ {raw_out_path}{Color.RESET}")
                 elif is_psu:
                     psu_short, psu_full = detect_psu_model_info(test_results_dir, folder_name)
                     out_lines, unit_id = extract_psu_logs(test_results_dir, target_sn)
+                    pn_psu = (
+                        part_number
+                        if part_number not in ("", "-")
+                        else (get_log_package_pn(folder_name) or ("DYJW5" if "2U" in psu_short else ("0R4C4" if "5U" in psu_short else "")))
+                    )
+                    out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=pn_psu)
                     unit_type = psu_short
                     controller = unit_id
                     pcm_name = "PCM 1" if unit_id == "psu0" else "PCM 2"
                     log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ {psu_short.upper()}]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}{psu_full}{Color.RESET} │ Unit: {Color.YELLOW}{unit_id} ({pcm_name}){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
 
-                    psu_report_name = "Controller FW, Drive FW, Serial Number Tracking & Test History.txt"
+                    psu_report_name = format_report_filename("single", target_sn)
                     psu_out_path = os.path.join(out_dir, psu_report_name)
                     write_extracted_file(psu_out_path, out_lines, trim_last_newline=True)
                     saved_paths.append(psu_out_path)
@@ -456,11 +552,14 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
                     log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ {unit_type}]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}{unit_type}{Color.RESET} │ Controller: {Color.YELLOW}{controller}{Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
 
                     rpc73_lines = extract_iom_rpc73(test_results_dir, target_sn, controller, part_number=part_number)
-                    fw_vpd_out_path = os.path.join(out_dir, "FW_VPD.txt")
+                    pn_rpc = part_number if part_number not in ("", "-") else "RPC73"
+                    out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=pn_rpc)
+                    rpc73_name = format_report_filename("single", target_sn)
+                    fw_vpd_out_path = os.path.join(out_dir, rpc73_name)
                     # New validation layouts include a CRLF after the final separator.
                     write_extracted_file(fw_vpd_out_path, rpc73_lines, trim_last_newline=not rpc73_lines[-1].startswith('|4021|'))
                     saved_paths.append(fw_vpd_out_path)
-                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu FW_VPD.txt ({len(rpc73_lines)} dòng) tại:{Color.RESET}")
+                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {rpc73_name} ({len(rpc73_lines)} dòng) tại:{Color.RESET}")
                     log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_vpd_out_path}{Color.RESET}")
                 else:
                     controller = determine_controller(folder_name, target_sn)
@@ -473,22 +572,27 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
                     fw_clean_lines = clean_log_lines(fw_log_path)
                     fw_extracted = extract_fw(fw_clean_lines, controller)
 
-                    fw_out_path = os.path.join(out_dir, "FW.txt")
-                    write_extracted_file(fw_out_path, fw_extracted, trim_last_newline=True)
-                    saved_paths.append(fw_out_path)
-                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu FW.txt ({len(fw_extracted)} dòng) tại:{Color.RESET}")
-                    log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_out_path}{Color.RESET}")
-
                     vpd_step_dir = find_step_dir(test_results_dir, "vpd_validation")
                     vpd_log_path = os.path.join(vpd_step_dir, "debug.log")
                     log_print(f"{Color.BLUE}📂 [VPD Log]:{Color.RESET} {Color.GRAY}{vpd_log_path}{Color.RESET}")
                     vpd_clean_lines = clean_log_lines(vpd_log_path)
                     vpd_extracted = extract_vpd(vpd_clean_lines, controller)
 
-                    vpd_out_path = os.path.join(out_dir, "VPD.txt")
+                    pn_io = part_number if part_number not in ("", "-") else get_log_package_pn(folder_name)
+                    out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=pn_io)
+
+                    fw_name = format_report_filename("fw", target_sn)
+                    fw_out_path = os.path.join(out_dir, fw_name)
+                    write_extracted_file(fw_out_path, fw_extracted, trim_last_newline=True)
+                    saved_paths.append(fw_out_path)
+                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {fw_name} ({len(fw_extracted)} dòng) tại:{Color.RESET}")
+                    log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_out_path}{Color.RESET}")
+
+                    vpd_name = format_report_filename("vpd", target_sn)
+                    vpd_out_path = os.path.join(out_dir, vpd_name)
                     write_extracted_file(vpd_out_path, vpd_extracted, trim_last_newline=True)
                     saved_paths.append(vpd_out_path)
-                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu VPD.txt ({len(vpd_extracted)} dòng) tại:{Color.RESET}")
+                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {vpd_name} ({len(vpd_extracted)} dòng) tại:{Color.RESET}")
                     log_print(f"  {Color.BOLD}{Color.WHITE}➜ {vpd_out_path}{Color.RESET}")
 
         # Sanity & Completeness Validation

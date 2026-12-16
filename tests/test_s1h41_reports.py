@@ -894,6 +894,7 @@ class S1H41ReportsTest(unittest.TestCase):
             _write_text(step58_log, "no cert xml\n")
             with self.assertRaisesRegex(ValueError, "show certificates"):
                 app.process_single_extraction(str(unit_dir), "1VAD4ZB004", str(out_dir), quiet=True)
+            self.assertFalse((out_dir / "S1H41-62001_1VAD4ZB004").exists())
             self.assertFalse((out_dir / "1VAD4ZB004").exists())
 
         for missing_cmd in ("show firmware-bundles", "show frus secrets", "show license"):
@@ -904,6 +905,7 @@ class S1H41ReportsTest(unittest.TestCase):
                 _write_text(step62_log, txt62.replace(f"{missing_cmd}:", "show skipped:"))
                 with self.assertRaisesRegex(ValueError, missing_cmd):
                     app.process_single_extraction(str(unit_dir), "1VAD4ZB004", str(out_dir), quiet=True)
+                self.assertFalse((out_dir / "S1H41-62001_1VAD4ZB004").exists())
                 self.assertFalse((out_dir / "1VAD4ZB004").exists())
 
         with _long_temp_dir() as tmp4:
@@ -926,10 +928,10 @@ class S1H41ReportsTest(unittest.TestCase):
             self.assertEqual(res["warnings"], [])
             self.assertEqual(res_zip["unit_type"], "Chas S1H41")
 
-            fw_bytes = (out_dir / "1VAD4ZB004" / "FW.txt").read_bytes()
-            raw_bytes = (out_dir / "1VAD4ZB004" / "FW_RAW.md").read_bytes()
-            self.assertEqual(fw_bytes, (out_zip / "1VAD4ZB004" / "FW.txt").read_bytes())
-            self.assertEqual(raw_bytes, (out_zip / "1VAD4ZB004" / "FW_RAW.md").read_bytes())
+            fw_bytes = (out_dir / "S1H41-62001_1VAD4ZB004" / "FW_1VAD4ZB004.txt").read_bytes()
+            raw_bytes = (out_dir / "S1H41-62001_1VAD4ZB004" / "FW_RAW_1VAD4ZB004.md").read_bytes()
+            self.assertEqual(fw_bytes, (out_zip / "S1H41-62001_1VAD4ZB004" / "FW_1VAD4ZB004.txt").read_bytes())
+            self.assertEqual(raw_bytes, (out_zip / "S1H41-62001_1VAD4ZB004" / "FW_RAW_1VAD4ZB004.md").read_bytes())
             for raw_b in (fw_bytes, raw_bytes):
                 self.assertIn(b"\r\n", raw_b)
                 self.assertFalse(raw_b.endswith(b"\r\n"))
@@ -937,13 +939,13 @@ class S1H41ReportsTest(unittest.TestCase):
                     self.assertEqual(line, line.rstrip())
 
             sample_dir = Path(tmp4) / "sample"
-            shutil.copytree(out_dir / "1VAD4ZB004", sample_dir)
-            matched, results = app.compare_with_golden_sample(str(out_dir / "1VAD4ZB004"), str(sample_dir))
+            shutil.copytree(out_dir / "S1H41-62001_1VAD4ZB004", sample_dir)
+            matched, results = app.compare_with_golden_sample(str(out_dir / "S1H41-62001_1VAD4ZB004"), str(sample_dir))
             self.assertTrue(matched)
-            self.assertEqual(sorted(r["file"] for r in results), ["FW.txt", "FW_RAW.md"])
+            self.assertEqual(sorted(r["file"] for r in results), ["FW_1VAD4ZB004.txt", "FW_RAW_1VAD4ZB004.md"])
 
-            (sample_dir / "FW_RAW.md").write_text("tampered\n", encoding="utf-8")
-            matched_after, _ = app.compare_with_golden_sample(str(out_dir / "1VAD4ZB004"), str(sample_dir))
+            (sample_dir / "FW_RAW_1VAD4ZB004.md").write_text("tampered\n", encoding="utf-8")
+            matched_after, _ = app.compare_with_golden_sample(str(out_dir / "S1H41-62001_1VAD4ZB004"), str(sample_dir))
             self.assertFalse(matched_after)
 
 

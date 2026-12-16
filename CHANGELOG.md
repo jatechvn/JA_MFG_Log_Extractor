@@ -7,6 +7,27 @@ và tuân thủ chuẩn [Semantic Versioning](https://semver.org/lang/vi/).
 
 ---
 
+## [v1.8.6] - 2026-12-16
+
+### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)
+- **Hỗ trợ Dell Chassis 2U24 (`TYNP0` / `W7DDK`)**:
+  - Mở rộng [module/extract_chassis_2u12.py](module/extract_chassis_2u12.py) (`detect_chassis_2u24_pn()`, `check_is_chassis_2u24()`, `extract_chassis_2u24_vpd()`, `extract_chassis_2u24_logs()`) tái sử dụng bộ phân tích VPD 18 dùng chung.
+  - Xuất `<SN>.txt` (126 dòng, CRLF, không có dòng trống cuối file) từ Step 07 `vpd_validation` kèm đối chiếu chéo `serial_number`.
+- **Chuẩn hóa Thư mục `<PN>_<SN>` & Quy tắc Tên Tệp Type-A**:
+  - Thêm `format_unit_folder_name()`, `format_report_filename()` và cập nhật `resolve_output_paths(..., part_number="")` trong [module/log_io.py](module/log_io.py).
+  - Áp dụng đồng bộ tên tệp Type-A: `<SN>.txt` (1-file), `FW_<SN>.txt` / `VPD_<SN>.txt` (2-file), `FW_<SN>.txt` / `FW_RAW_<SN>.md` (HPE MSA), và 6 tệp `<Kind>_<SN>.txt` (Juno 4U).
+  - Nâng cấp `compare_with_golden_sample()` trong [module/reporting.py](module/reporting.py) hỗ trợ đối soát trực tiếp Type-A và tự động ánh xạ ngược với các thư mục Golden Sample đặt tên kiểu cũ (`FW.txt`, `VPD.txt`, `FW_VPD.txt`...).
+
+### 🧪 Kiểm thử Tự động & Chất lượng (Testing & Quality)
+- **Mở rộng Bộ Kiểm Thử (104 Unit Tests Pass)**:
+  - Bổ sung [tests/test_chassis_2u24_tynp0.py](tests/test_chassis_2u24_tynp0.py) (4 tests) và [tests/test_naming_conventions.py](tests/test_naming_conventions.py) (4 tests), cập nhật các assertion trên 13 test suites liên quan.
+  - Toàn bộ 104 unit tests đều vượt qua (100% byte-for-byte SHA256 verified).
+
+### 📦 Phát hành
+- Đồng bộ phiên bản `v1.8.6` trên toàn bộ mã nguồn, launcher, tài liệu hướng dẫn và bản đóng gói phát hành `dist/`.
+
+---
+
 ## [v1.8.5] - 2026-12-13
 
 ### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)

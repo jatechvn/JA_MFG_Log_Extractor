@@ -208,6 +208,7 @@ def validate_extracted_reports(unit_type, saved_paths):
         "Chas S1H48": 2,
         "Chas S3T80": 2,
         "Chas 2U12": 1,
+        "Chas 2U24": 1,
         "Chassis": 1,
         "IOM 6GHWJ": 1,
         "IOM XR0PC": 1,
@@ -328,11 +329,56 @@ def analyze_test_failures(working_unit_root, test_results_dir=None, out_dir=None
 
     return diag_lines
 
+_LEGACY_SAMPLE_PREFIX_PATTERNS = {
+    "fw.txt": re.compile(r"^FW_(?!RAW_|VPD_).+\.txt$", re.IGNORECASE),
+    "vpd.txt": re.compile(r"^VPD_.+\.txt$", re.IGNORECASE),
+    "fw_raw.md": re.compile(r"^FW_RAW_.+\.md$", re.IGNORECASE),
+    "getvpd.txt": re.compile(r"^GETVPD_.+\.txt$", re.IGNORECASE),
+    "ver.txt": re.compile(r"^VER_.+\.txt$", re.IGNORECASE),
+    "restore default.txt": re.compile(r"^Restore_Default_.+\.txt$", re.IGNORECASE),
+    "restore_default.txt": re.compile(r"^Restore_Default_.+\.txt$", re.IGNORECASE),
+    "provisioning state.txt": re.compile(r"^Provisioning_State_.+\.txt$", re.IGNORECASE),
+    "provisioning_state.txt": re.compile(r"^Provisioning_State_.+\.txt$", re.IGNORECASE),
+}
+_SINGLE_LEGACY_SAMPLE_NAMES = {
+    "fw_vpd.txt",
+    "controller fw, drive fw, serial number tracking & test history.txt",
+}
+_TYPE_A_MULTI_PREFIX = re.compile(
+    r"^(?:FW_|VPD_|FW_RAW_|GETVPD_|VER_|Restore_Default_|Provisioning_State_)",
+    re.IGNORECASE,
+)
+
+
+def _resolve_generated_match(gen_abs, sample_fname, gen_files):
+    """Resolve `sample_fname` to a file inside `gen_abs`, mapping legacy names to Type-A files."""
+    direct_path = os.path.join(gen_abs, sample_fname)
+    if os.path.isfile(to_long_path(direct_path)):
+        return sample_fname
+
+    low = sample_fname.lower()
+    pattern = _LEGACY_SAMPLE_PREFIX_PATTERNS.get(low)
+    if pattern is not None:
+        matches = [g for g in gen_files if pattern.match(g)]
+        return matches[0] if len(matches) == 1 else None
+
+    if low in _SINGLE_LEGACY_SAMPLE_NAMES:
+        matches = [
+            g
+            for g in gen_files
+            if g.lower().endswith(".txt") and not _TYPE_A_MULTI_PREFIX.match(g)
+        ]
+        return matches[0] if len(matches) == 1 else None
+
+    return None
+
+
 def compare_with_golden_sample(generated_dir, sample_dir):
     """
     Golden Sample Diff Verifier:
     Compares extracted report files in generated_dir against sample_dir byte-for-byte (SHA256)
-    and line-by-line (difflib) if any discrepancy exists.
+    and line-by-line (difflib) if any discrepancy exists. Supports legacy sample filenames mapped
+    to standardized Type-A output filenames.
     Returns: (all_matched, comparison_results)
     """
     gen_abs = os.path.abspath(generated_dir.strip(' "\' \t\r\n'))
@@ -347,6 +393,12 @@ def compare_with_golden_sample(generated_dir, sample_dir):
         f for f in os.listdir(to_long_path(smp_abs))
         if os.path.isfile(to_long_path(os.path.join(smp_abs, f))) and f.lower().endswith(('.txt', '.md'))
     ])
+    gen_files = sorted([
+        f for f in os.listdir(to_long_path(gen_abs))
+        if os.path.isfile(to_long_path(os.path.join(gen_abs, f)))
+        and f.lower().endswith(('.txt', '.md'))
+        and f.upper() != "ERROR_SUMMARY.TXT"
+    ])
 
     print(f"\n{Color.BRIGHT_CYAN}┌──────────────────────────────────────────────────────────────────────────────────────────────────┐{Color.RESET}")
     print(f"{Color.BRIGHT_CYAN}│{Color.RESET}                       {Color.BOLD}{Color.WHITE}BẢNG ĐỐI SOÁT MẪU CHUẨN (GOLDEN SAMPLE VERIFICATION){Color.RESET}                       {Color.BRIGHT_CYAN}│{Color.RESET}")
@@ -359,14 +411,17 @@ def compare_with_golden_sample(generated_dir, sample_dir):
 
     for fname in sample_files:
         sp = os.path.join(smp_abs, fname)
-        gp = os.path.join(gen_abs, fname)
-        fname_disp = (fname[:35] + "..." if len(fname) > 38 else fname).ljust(38)
+        matched_name = _resolve_generated_match(gen_abs, fname, gen_files)
+        disp_label = fname if not matched_name or matched_name == fname else f"{fname} -> {matched_name}"
+        fname_disp = (disp_label[:35] + "..." if len(disp_label) > 38 else disp_label).ljust(38)
 
-        if not os.path.exists(to_long_path(gp)):
+        if not matched_name:
             all_matched = False
             print(f"{Color.BRIGHT_CYAN}│{Color.RESET} {Color.WHITE}{fname_disp}{Color.RESET} │ {'MISSING'.ljust(12)} │ {'-'.ljust(12)} │ {'-'.ljust(9)} │ {Color.BRIGHT_RED}MISSING      {Color.RESET} {Color.BRIGHT_CYAN}│{Color.RESET}")
             comp_results.append({"file": fname, "match": False, "reason": "Missing in generated output"})
             continue
+
+        gp = os.path.join(gen_abs, matched_name)
 
         with open(to_long_path(sp), 'rb') as sf:
             s_bytes = sf.read()
@@ -388,7 +443,7 @@ def compare_with_golden_sample(generated_dir, sample_dir):
         res_disp = f"{Color.BRIGHT_GREEN}100% MATCH   {Color.RESET}" if exact_match else f"{Color.BRIGHT_RED}DIFF FOUND   {Color.RESET}"
 
         print(f"{Color.BRIGHT_CYAN}│{Color.RESET} {Color.WHITE}{fname_disp}{Color.RESET} │ {Color.GRAY}{sz_disp}{Color.RESET} │ {Color.YELLOW}{ln_disp}{Color.RESET} │ {Color.GRAY}{hash_disp}{Color.RESET} │ {res_disp} {Color.BRIGHT_CYAN}│{Color.RESET}")
-        comp_results.append({
+        entry = {
             "file": fname,
             "match": exact_match,
             "gen_size": len(g_bytes),
@@ -396,7 +451,10 @@ def compare_with_golden_sample(generated_dir, sample_dir):
             "gen_lines": len(g_lines),
             "sample_lines": len(s_lines),
             "sha256": g_hash
-        })
+        }
+        if matched_name != fname:
+            entry["matched_file"] = matched_name
+        comp_results.append(entry)
 
         if not exact_match:
             diff = list(difflib.unified_diff(s_lines, g_lines, fromfile=f"Sample/{fname}", tofile=f"Generated/{fname}", lineterm=""))

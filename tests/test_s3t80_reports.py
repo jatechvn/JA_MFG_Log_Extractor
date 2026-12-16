@@ -846,6 +846,7 @@ class S3T80ReportsTest(unittest.TestCase):
             _write_text(step58_log, "no cert xml\n")
             with self.assertRaisesRegex(ValueError, "show certificates"):
                 app.process_single_extraction(str(unit_dir), "1VAD4ZB02Z", str(out_dir), quiet=True)
+            self.assertFalse((out_dir / "S3T80-62001_1VAD4ZB02Z").exists())
             self.assertFalse((out_dir / "1VAD4ZB02Z").exists())
 
         with _long_temp_dir() as tmp2:
@@ -855,6 +856,7 @@ class S3T80ReportsTest(unittest.TestCase):
             _write_text(step62_log, txt62.replace("show frus secrets:", "show skipped:"))
             with self.assertRaisesRegex(ValueError, "show frus secrets"):
                 app.process_single_extraction(str(unit_dir), "1VAD4ZB02Z", str(out_dir), quiet=True)
+            self.assertFalse((out_dir / "S3T80-62001_1VAD4ZB02Z").exists())
             self.assertFalse((out_dir / "1VAD4ZB02Z").exists())
 
         with _long_temp_dir() as tmp3:
@@ -862,6 +864,7 @@ class S3T80ReportsTest(unittest.TestCase):
             out_dir = Path(tmp3) / "out"
             with self.assertRaisesRegex(ValueError, "does not match target SN"):
                 app.process_single_extraction(str(unit_dir), "WRONG_SN", str(out_dir), quiet=True)
+            self.assertFalse((out_dir / "S3T80-62001_WRONG_SN").exists())
             self.assertFalse((out_dir / "WRONG_SN").exists())
 
         with _long_temp_dir() as tmp4:
@@ -872,8 +875,9 @@ class S3T80ReportsTest(unittest.TestCase):
             self.assertEqual(res["controller"], "-")
             self.assertEqual(res["warnings"], [])
 
-            fw_bytes = (out_dir / "1VAD4ZB02Z" / "FW.txt").read_bytes()
-            raw_bytes = (out_dir / "1VAD4ZB02Z" / "FW_RAW.md").read_bytes()
+            unit_out_dir = out_dir / "S3T80-62001_1VAD4ZB02Z"
+            fw_bytes = (unit_out_dir / "FW_1VAD4ZB02Z.txt").read_bytes()
+            raw_bytes = (unit_out_dir / "FW_RAW_1VAD4ZB02Z.md").read_bytes()
             for raw_b in (fw_bytes, raw_bytes):
                 self.assertIn(b"\r\n", raw_b)
                 self.assertFalse(raw_b.endswith(b"\r\n"))
@@ -881,13 +885,13 @@ class S3T80ReportsTest(unittest.TestCase):
                     self.assertEqual(line, line.rstrip())
 
             sample_dir = Path(tmp4) / "sample"
-            shutil.copytree(out_dir / "1VAD4ZB02Z", sample_dir)
-            matched, results = app.compare_with_golden_sample(str(out_dir / "1VAD4ZB02Z"), str(sample_dir))
+            shutil.copytree(unit_out_dir, sample_dir)
+            matched, results = app.compare_with_golden_sample(str(unit_out_dir), str(sample_dir))
             self.assertTrue(matched)
-            self.assertEqual(sorted(r["file"] for r in results), ["FW.txt", "FW_RAW.md"])
+            self.assertEqual(sorted(r["file"] for r in results), ["FW_1VAD4ZB02Z.txt", "FW_RAW_1VAD4ZB02Z.md"])
 
-            (sample_dir / "FW_RAW.md").write_text("tampered\n", encoding="utf-8")
-            matched_after, _ = app.compare_with_golden_sample(str(out_dir / "1VAD4ZB02Z"), str(sample_dir))
+            (sample_dir / "FW_RAW_1VAD4ZB02Z.md").write_text("tampered\n", encoding="utf-8")
+            matched_after, _ = app.compare_with_golden_sample(str(unit_out_dir), str(sample_dir))
             self.assertFalse(matched_after)
 
 

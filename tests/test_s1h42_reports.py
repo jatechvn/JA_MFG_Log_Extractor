@@ -777,12 +777,12 @@ class S1H42ReportsTest(unittest.TestCase):
             self.assertEqual(res_zip["unit_type"], "Chas S1H42")
             self.assertEqual(res_zip["warnings"], [])
 
-            matched, results = app.compare_with_golden_sample(str(out_zip / "1VAD4ZB031"), str(out_dir / "1VAD4ZB031"))
+            matched, results = app.compare_with_golden_sample(str(out_zip / "S1H42-62001_1VAD4ZB031"), str(out_dir / "S1H42-62001_1VAD4ZB031"))
             self.assertTrue(matched)
-            self.assertEqual(sorted(r["file"] for r in results), ["FW.txt", "FW_RAW.md"])
+            self.assertEqual(sorted(r["file"] for r in results), ["FW_1VAD4ZB031.txt", "FW_RAW_1VAD4ZB031.md"])
 
-            fw_bytes = (out_dir / "1VAD4ZB031" / "FW.txt").read_bytes()
-            raw_bytes = (out_dir / "1VAD4ZB031" / "FW_RAW.md").read_bytes()
+            fw_bytes = (out_dir / "S1H42-62001_1VAD4ZB031" / "FW_1VAD4ZB031.txt").read_bytes()
+            raw_bytes = (out_dir / "S1H42-62001_1VAD4ZB031" / "FW_RAW_1VAD4ZB031.md").read_bytes()
             for raw_b in (fw_bytes, raw_bytes):
                 self.assertIn(b"\r\n", raw_b)
                 self.assertFalse(raw_b.endswith(b"\r\n"))
@@ -846,6 +846,7 @@ class S1H42ReportsTest(unittest.TestCase):
             out_dir = Path(tmp) / "out"
             with self.assertRaisesRegex(ValueError, "does not match target SN"):
                 app.process_single_extraction(str(unit_dir), "WRONG_SN", str(out_dir), quiet=True)
+            self.assertFalse((out_dir / "S1H42-62001_WRONG_SN").exists())
             self.assertFalse((out_dir / "WRONG_SN").exists())
 
     def test_missing_advanced_settings_or_certs_fails_before_write(self):
@@ -857,6 +858,7 @@ class S1H42ReportsTest(unittest.TestCase):
             _write_text(step63_log, txt63.replace("Advanced Settings:", "Skipped Section:"))
             with self.assertRaisesRegex(ValueError, "show advanced-settings"):
                 app.process_single_extraction(str(unit_dir), "1VAD4ZB031", str(out_dir), quiet=True)
+            self.assertFalse((out_dir / "S1H42-62001_1VAD4ZB031").exists())
             self.assertFalse((out_dir / "1VAD4ZB031").exists())
 
         with _long_temp_dir() as tmp2:
@@ -865,6 +867,7 @@ class S1H42ReportsTest(unittest.TestCase):
             _write_text(step59_log, "no cert xml\n")
             with self.assertRaisesRegex(ValueError, "show certificates"):
                 app.process_single_extraction(str(unit_dir), "1VAD4ZB031", str(out_dir), quiet=True)
+            self.assertFalse((out_dir / "S1H42-62001_1VAD4ZB031").exists())
             self.assertFalse((out_dir / "1VAD4ZB031").exists())
 
     def test_batch_scan_and_cycle_time_summary(self):

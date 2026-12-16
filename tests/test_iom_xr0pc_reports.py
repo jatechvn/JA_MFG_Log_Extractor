@@ -201,7 +201,8 @@ class IomXr0pcReportTest(unittest.TestCase):
             self.assertEqual(res_a["unit_type"], "IOM XR0PC")
             self.assertEqual(res_a["controller"], "ctrla")
             self.assertEqual(res_a["warnings"], [])
-            out_a = Path(res_a["out_dir"]) / "FW_VPD.txt"
+            out_a = Path(res_a["out_dir"]) / "SAFVN26478368EC.txt"
+            self.assertTrue(res_a["out_dir"].endswith("XR0PC_SAFVN26478368EC"))
             bytes_a = out_a.read_bytes()
             self.assertFalse(bytes_a.endswith(b"\r\n"))
 
@@ -218,7 +219,8 @@ class IomXr0pcReportTest(unittest.TestCase):
             self.assertNotIn("after_fru", bytes_a.decode("utf-8"))
 
             res_zip = app.process_single_extraction(str(zip_path), "SAFVN26478368EC", str(Path(tmp) / "out_zip"), quiet=True)
-            self.assertEqual((Path(res_zip["out_dir"]) / "FW_VPD.txt").read_bytes(), bytes_a)
+            self.assertEqual((Path(res_zip["out_dir"]) / "SAFVN26478368EC.txt").read_bytes(), bytes_a)
+            self.assertFalse((Path(res_zip["out_dir"]) / "FW_VPD.txt").exists())
 
             golden_dir = Path(tmp) / "golden"
             golden_dir.mkdir(parents=True, exist_ok=True)
@@ -230,7 +232,8 @@ class IomXr0pcReportTest(unittest.TestCase):
             res_b = app.process_single_extraction(str(unit_dir), "SAFVN26478368EA", str(Path(tmp) / "out_b"), quiet=True)
             self.assertEqual(res_b["unit_type"], "IOM XR0PC")
             self.assertEqual(res_b["controller"], "ctrlb")
-            text_b = (Path(res_b["out_dir"]) / "FW_VPD.txt").read_text(encoding="utf-8")
+            text_b = (Path(res_b["out_dir"]) / "SAFVN26478368EA.txt").read_text(encoding="utf-8")
+            self.assertTrue(res_b["out_dir"].endswith("XR0PC_SAFVN26478368EA"))
             self.assertIn("2026-11-18 17:18:15|INFO    |MainThread  |mfg_lib.config_checks|config_checks.py|0573|FW match: Component: ctrlb 1", text_b)
             self.assertIn("|3898|Checking ctrlb customer VPD (ID = 49) ...", text_b)
             self.assertNotIn("Checking ctrla", text_b)
@@ -241,7 +244,8 @@ class IomXr0pcReportTest(unittest.TestCase):
             bad_out = Path(tmp) / "bad_sn"
             with self.assertRaises(ValueError):
                 app.process_single_extraction(str(unit_dir), "SAFVN9999999999", str(bad_out), quiet=True)
-            self.assertFalse((bad_out / "SAFVN9999999999" / "FW_VPD.txt").exists())
+            self.assertFalse((bad_out / "XR0PC_SAFVN9999999999").exists())
+            self.assertFalse((bad_out / "SAFVN9999999999").exists())
 
             s7_clean = [l.rstrip("\r\n") for l in app.clean_log_lines(str(s7_path))]
             no_03b0 = [l for l in s7_clean if "|0509|03b0:" not in l]
@@ -249,7 +253,7 @@ class IomXr0pcReportTest(unittest.TestCase):
             bad_off_out = Path(tmp) / "bad_off"
             with self.assertRaises(ValueError):
                 app.process_single_extraction(str(unit_dir), "SAFVN26478368EC", str(bad_off_out), quiet=True)
-            self.assertFalse((bad_off_out / "SAFVN26478368EC" / "FW_VPD.txt").exists())
+            self.assertFalse((bad_off_out / "XR0PC_SAFVN26478368EC").exists())
 
 
 if __name__ == "__main__":

@@ -375,9 +375,11 @@ class DellF8jvrReportsTest(unittest.TestCase):
             self.assertEqual(res_dir["warnings"], [])
             self.assertEqual(res_zip["warnings"], [])
 
-            for fname in ("FW.txt", "VPD.txt"):
-                b_dir = (out_dir / "SGFVN26468364CA" / fname).read_bytes()
-                b_zip = (out_zip / "SGFVN26468364CA" / fname).read_bytes()
+            unit_out_dir = out_dir / "F8JVR_SGFVN26468364CA"
+            unit_out_zip = out_zip / "F8JVR_SGFVN26468364CA"
+            for fname in ("FW_SGFVN26468364CA.txt", "VPD_SGFVN26468364CA.txt"):
+                b_dir = (unit_out_dir / fname).read_bytes()
+                b_zip = (unit_out_zip / fname).read_bytes()
                 self.assertEqual(b_dir, b_zip)
                 self.assertIn(b"\r\n", b_dir)
                 self.assertFalse(b_dir.endswith(b"\r\n"))
@@ -385,11 +387,11 @@ class DellF8jvrReportsTest(unittest.TestCase):
                     self.assertEqual(line, line.rstrip())
 
             sample_dir = Path(tmp) / "sample"
-            shutil.copytree(out_dir / "SGFVN26468364CA", sample_dir)
-            matched, _ = app.compare_with_golden_sample(str(out_dir / "SGFVN26468364CA"), str(sample_dir))
+            shutil.copytree(unit_out_dir, sample_dir)
+            matched, _ = app.compare_with_golden_sample(str(unit_out_dir), str(sample_dir))
             self.assertTrue(matched)
-            (sample_dir / "VPD.txt").write_text("tampered\n", encoding="utf-8")
-            matched_after, _ = app.compare_with_golden_sample(str(out_dir / "SGFVN26468364CA"), str(sample_dir))
+            (sample_dir / "VPD_SGFVN26468364CA.txt").write_text("tampered\n", encoding="utf-8")
+            matched_after, _ = app.compare_with_golden_sample(str(unit_out_dir), str(sample_dir))
             self.assertFalse(matched_after)
 
         # Fail before write when Fan VPD is missing in both Step 06 and enc_logs
@@ -398,6 +400,7 @@ class DellF8jvrReportsTest(unittest.TestCase):
             out_err = Path(tmp_err1) / "out"
             with self.assertRaisesRegex(ValueError, "missing Fan Controller VPD"):
                 app.process_single_extraction(str(unit_dir), "SGFVN26468364CA", str(out_err), quiet=True)
+            self.assertFalse((out_err / "F8JVR_SGFVN26468364CA").exists())
             self.assertFalse((out_err / "SGFVN26468364CA").exists())
 
         # Fail before write when a Customer VPD field is missing

@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 from .console_style import Color
-from .extract_chassis_2u12 import check_is_chassis_2u12
+from .extract_chassis_2u12 import check_is_chassis_2u12, check_is_chassis_2u24
 from .extract_fan_5u import check_is_fan_5u_11jvx
 from .extract_iom_6ghwj import check_is_iom_6ghwj, check_is_iom_xr0pc
 from .extract_p61070 import check_is_p61070
@@ -602,7 +602,7 @@ def prompt_ip_with_station_map(ip_prefix="172.19", bridge_host="172.21.168.241")
 def run_remote_interactive_mode(*, extract_remote):
     """
     Interactive Mode [1]: Connect to remote test station via IP + SN (Indirect Bridge 172.21.168.241 -> 172.19.*.*)
-    and extract reports directly into <App_Dir>/reports/<Target_SN>/.
+    and extract reports directly into <App_Dir>/reports/<PN>_<Target_SN>/ (fallback <Target_SN>/).
     Supports continuous same-host loop (reusing active SSH session), switching IP, opening Explorer [O], and copying path [C].
     """
     from module import config as m_config
@@ -948,7 +948,8 @@ def run_interactive_menu_once(
                 sn_item = detected_sns[0]
                 is_fan_5u_pkg = check_is_fan_5u_11jvx(folder_name=os.path.basename(input_dir.rstrip("\\/"))) or sn_item.startswith("FTV")
                 is_2u12_pkg = check_is_chassis_2u12(folder_name=os.path.basename(input_dir.rstrip("\\/")))
-                unit_tag = "Chassis 4U" if sn_item.startswith("FVB") else ("Fan 5U" if is_fan_5u_pkg else ("Chassis 5U" if ("W47DG" in input_dir or "5U_Dell" in input_dir or "5U84" in input_dir or "F8JVR" in input_dir) else ("Chas 2U12" if is_2u12_pkg else ("Chassis" if sn_item.startswith("SGF") else ("PSU" if sn_item.startswith("PM") else ("Chas S1H41" if check_is_s1h41(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H42" if check_is_s1h42(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H44" if check_is_s1h44(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H47" if check_is_s1h47(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H48" if check_is_s1h48(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S3T80" if check_is_s3t80(os.path.basename(input_dir.rstrip("\\/"))) else ("IO P61070" if check_is_p61070(os.path.basename(input_dir.rstrip("\\/"))) else ("IOM 6GHWJ" if check_is_iom_6ghwj(folder_name=os.path.basename(input_dir.rstrip("\\/"))) else ("IOM XR0PC" if check_is_iom_xr0pc(folder_name=os.path.basename(input_dir.rstrip("\\/"))) else "IO"))))))))))))))
+                is_2u24_pkg = check_is_chassis_2u24(folder_name=os.path.basename(input_dir.rstrip("\\/")))
+                unit_tag = "Chassis 4U" if sn_item.startswith("FVB") else ("Fan 5U" if is_fan_5u_pkg else ("Chassis 5U" if ("W47DG" in input_dir or "5U_Dell" in input_dir or "5U84" in input_dir or "F8JVR" in input_dir) else ("Chas 2U12" if is_2u12_pkg else ("Chas 2U24" if is_2u24_pkg else ("Chassis" if sn_item.startswith("SGF") else ("PSU" if sn_item.startswith("PM") else ("Chas S1H41" if check_is_s1h41(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H42" if check_is_s1h42(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H44" if check_is_s1h44(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H47" if check_is_s1h47(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H48" if check_is_s1h48(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S3T80" if check_is_s3t80(os.path.basename(input_dir.rstrip("\\/"))) else ("IO P61070" if check_is_p61070(os.path.basename(input_dir.rstrip("\\/"))) else ("IOM 6GHWJ" if check_is_iom_6ghwj(folder_name=os.path.basename(input_dir.rstrip("\\/"))) else ("IOM XR0PC" if check_is_iom_xr0pc(folder_name=os.path.basename(input_dir.rstrip("\\/"))) else "IO")))))))))))))))
                 print(f"\n{Color.BRIGHT_YELLOW}⚡ [TỰ ĐỘNG CHỌN SN {unit_tag.upper()}]:{Color.RESET} {Color.BOLD}{Color.WHITE}{sn_item}{Color.RESET}")
                 target_sn_raw = sn_item
             else:

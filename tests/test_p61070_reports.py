@@ -595,8 +595,9 @@ class P61070ReportsTest(unittest.TestCase):
             _write_text(step58_log, "no cert output here\n")
             with self.assertRaisesRegex(ValueError, "show certificates"):
                 app.process_single_extraction(str(unit_dir), "1VAD4YB007", str(out_dir), quiet=True)
-            self.assertFalse((out_dir / "1VAD4YB007" / "FW.txt").exists())
-            self.assertFalse((out_dir / "1VAD4YB007" / "FW_RAW.md").exists())
+            self.assertFalse((out_dir / "P61070-001_1VAD4YB007" / "FW_1VAD4YB007.txt").exists())
+            self.assertFalse((out_dir / "P61070-001_1VAD4YB007" / "FW_RAW_1VAD4YB007.md").exists())
+            self.assertFalse((out_dir / "P61070-001_1VAD4YB007").exists())
 
         # Remove target controller ports -> filter fails
         bad_raw = _sample_p61070_payloads()
@@ -633,8 +634,8 @@ class P61070ReportsTest(unittest.TestCase):
             self.assertEqual(res_a["controller"], "ctrla")
             self.assertEqual(res_a["warnings"], [])
 
-            fw_b_bytes = (out_dir / "1VAD4YB007" / "FW.txt").read_bytes()
-            raw_b_bytes = (out_dir / "1VAD4YB007" / "FW_RAW.md").read_bytes()
+            fw_b_bytes = (out_dir / "P61070-001_1VAD4YB007" / "FW_1VAD4YB007.txt").read_bytes()
+            raw_b_bytes = (out_dir / "P61070-001_1VAD4YB007" / "FW_RAW_1VAD4YB007.md").read_bytes()
             self.assertIn(b"\r\n", fw_b_bytes)
             self.assertIn(b"\r\n", raw_b_bytes)
             self.assertFalse(fw_b_bytes.endswith(b"\r\n"))
@@ -659,20 +660,20 @@ class P61070ReportsTest(unittest.TestCase):
                 self.assertNotIn("HPE00C0FF761C95", text)
             self.assertNotIn("Rates may vary", fw_b)
 
-            fw_a = (out_dir / "1VAD4YB000" / "FW.txt").read_text(encoding="utf-8")
+            fw_a = (out_dir / "P61070-001_1VAD4YB000" / "FW_1VAD4YB000.txt").read_text(encoding="utf-8")
             self.assertIn("UPPER IOM SLOT", fw_a)
             self.assertIn("gen_cert_a", fw_a)
             self.assertNotIn("1VAD4YB007", fw_a)
             self.assertNotIn("gen_cert_b", fw_a)
 
             sample_dir = Path(tmp) / "sample_b"
-            shutil.copytree(out_dir / "1VAD4YB007", sample_dir)
-            matched, results = app.compare_with_golden_sample(str(out_dir / "1VAD4YB007"), str(sample_dir))
+            shutil.copytree(out_dir / "P61070-001_1VAD4YB007", sample_dir)
+            matched, results = app.compare_with_golden_sample(str(out_dir / "P61070-001_1VAD4YB007"), str(sample_dir))
             self.assertTrue(matched)
-            self.assertEqual(sorted(r["file"] for r in results), ["FW.txt", "FW_RAW.md"])
+            self.assertEqual(sorted(r["file"] for r in results), ["FW_1VAD4YB007.txt", "FW_RAW_1VAD4YB007.md"])
 
-            (sample_dir / "FW_RAW.md").write_text("tampered\n", encoding="utf-8")
-            matched_after, _ = app.compare_with_golden_sample(str(out_dir / "1VAD4YB007"), str(sample_dir))
+            (sample_dir / "FW_RAW_1VAD4YB007.md").write_text("tampered\n", encoding="utf-8")
+            matched_after, _ = app.compare_with_golden_sample(str(out_dir / "P61070-001_1VAD4YB007"), str(sample_dir))
             self.assertFalse(matched_after)
 
 

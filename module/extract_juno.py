@@ -7,16 +7,19 @@ import tarfile
 
 from .log_io import (
     find_test_results_dir,
+    format_report_filename,
+    format_unit_folder_name,
     get_default_reports_dir,
+    get_log_package_pn,
     to_long_path,
     write_extracted_file,
 )
 
 
-def extract_chassis_4u_logs(input_dir, target_sn, output_base):
+def extract_chassis_4u_logs(input_dir, target_sn, output_base, part_number=""):
     """
     Extract Chassis 4U (4U Juno) report files:
-    FW.txt, GETVPD.txt, VER.txt, VPD.txt, Provisioning State.txt, Restore Default.txt
+    FW_<SN>.txt, GETVPD_<SN>.txt, VER_<SN>.txt, VPD_<SN>.txt, Provisioning_State_<SN>.txt, Restore_Default_<SN>.txt
     """
     abs_input = os.path.abspath(input_dir.strip(' "\' \t\r\n'))
     test_results_dir = find_test_results_dir(abs_input)
@@ -28,13 +31,22 @@ def extract_chassis_4u_logs(input_dir, target_sn, output_base):
 
     clean_base = output_base.strip(' "\' \t\r\n')
     abs_base = os.path.abspath(clean_base)
+    effective_pn = part_number if (part_number or "").strip() not in ("", "-") else get_log_package_pn(os.path.basename(unit_root))
+    folder_label = format_unit_folder_name(effective_pn, target_sn)
 
-    if os.path.basename(abs_base.rstrip('\\/')) == target_sn:
+    if os.path.basename(abs_base.rstrip('\\/')).upper() in {folder_label.upper(), (target_sn or "").strip().upper()}:
         output_dir = abs_base
     else:
-        output_dir = os.path.join(abs_base, target_sn)
+        output_dir = os.path.join(abs_base, folder_label)
 
     os.makedirs(to_long_path(output_dir), exist_ok=True)
+
+    fw_report_name = format_report_filename("fw", target_sn)
+    getvpd_report_name = format_report_filename("getvpd", target_sn)
+    ver_report_name = format_report_filename("ver", target_sn)
+    vpd_report_name = format_report_filename("vpd", target_sn)
+    restore_report_name = format_report_filename("restore_default", target_sn)
+    prov_report_name = format_report_filename("provisioning_state", target_sn)
 
     saved_paths = []
 
@@ -81,7 +93,7 @@ def extract_chassis_4u_logs(input_dir, target_sn, output_base):
                         out_lines.append(cl)
                         break
 
-                fw_out_path = os.path.join(output_dir, 'FW.txt')
+                fw_out_path = os.path.join(output_dir, fw_report_name)
                 write_extracted_file(fw_out_path, out_lines, trim_last_newline=True)
                 saved_paths.append(fw_out_path)
 
@@ -130,7 +142,7 @@ def extract_chassis_4u_logs(input_dir, target_sn, output_base):
         if getvpd_idx is not None:
             getvpd_block = blocks[getvpd_idx]
             lines = [l + '\n' for l in getvpd_block.rstrip('\r\n').splitlines()]
-            getvpd_out_path = os.path.join(output_dir, 'GETVPD.txt')
+            getvpd_out_path = os.path.join(output_dir, getvpd_report_name)
             write_extracted_file(getvpd_out_path, lines, trim_last_newline=True)
             saved_paths.append(getvpd_out_path)
 
@@ -160,7 +172,7 @@ def extract_chassis_4u_logs(input_dir, target_sn, output_base):
             if ver_idx is not None:
                 ver_block = blocks[ver_idx]
                 lines = [l + '\n' for l in ver_block.rstrip('\r\n').splitlines()]
-                ver_out_path = os.path.join(output_dir, 'VER.txt')
+                ver_out_path = os.path.join(output_dir, ver_report_name)
                 write_extracted_file(ver_out_path, lines, trim_last_newline=True)
                 saved_paths.append(ver_out_path)
 
@@ -197,7 +209,7 @@ def extract_chassis_4u_logs(input_dir, target_sn, output_base):
 
             if start_idx is not None and end_idx is not None:
                 out_lines = [clean_with_line_block(raw_lines[i]) for i in range(start_idx, end_idx + 1)]
-                vpd_out_path = os.path.join(output_dir, 'VPD.txt')
+                vpd_out_path = os.path.join(output_dir, vpd_report_name)
                 write_extracted_file(vpd_out_path, out_lines, trim_last_newline=True)
                 saved_paths.append(vpd_out_path)
 
@@ -227,7 +239,7 @@ def extract_chassis_4u_logs(input_dir, target_sn, output_base):
 
             if start_idx is not None and end_idx is not None:
                 out_lines = [clean_with_line_block(raw_lines[i]) for i in range(start_idx, end_idx + 1)]
-                restore_out_path = os.path.join(output_dir, 'Restore Default.txt')
+                restore_out_path = os.path.join(output_dir, restore_report_name)
                 write_extracted_file(restore_out_path, out_lines, trim_last_newline=True)
                 saved_paths.append(restore_out_path)
 
@@ -257,13 +269,13 @@ def extract_chassis_4u_logs(input_dir, target_sn, output_base):
             out_lines = [clean_job_log_line(raw_lines[i]) for i in range(start_idx, end_idx + 1)]
             out_lines[-1] = out_lines[-1].rstrip() + '\n'
 
-            prov_out_path = os.path.join(output_dir, 'Provisioning State.txt')
+            prov_out_path = os.path.join(output_dir, prov_report_name)
             write_extracted_file(prov_out_path, out_lines, trim_last_newline=True)
             saved_paths.append(prov_out_path)
 
     expected_files = {
-        'FW.txt', 'GETVPD.txt', 'VER.txt', 'VPD.txt',
-        'Provisioning State.txt', 'Restore Default.txt',
+        fw_report_name, getvpd_report_name, ver_report_name, vpd_report_name,
+        prov_report_name, restore_report_name,
     }
     missing_files = expected_files - {os.path.basename(path) for path in saved_paths}
     if missing_files:

@@ -201,7 +201,8 @@ class Iom6ghwjReportTest(unittest.TestCase):
             self.assertEqual(res_b["unit_type"], "IOM 6GHWJ")
             self.assertEqual(res_b["controller"], "ctrlb")
             self.assertEqual(res_b["warnings"], [])
-            out_b = Path(res_b["out_dir"]) / "FW_VPD.txt"
+            out_b = Path(res_b["out_dir"]) / "SAFVN26468368F9.txt"
+            self.assertTrue(res_b["out_dir"].endswith("6GHWJ_SAFVN26468368F9"))
             bytes_b = out_b.read_bytes()
             self.assertFalse(bytes_b.endswith(b"\r\n"))
             lines_b = bytes_b.decode("utf-8").split("\r\n")
@@ -215,7 +216,8 @@ class Iom6ghwjReportTest(unittest.TestCase):
 
             # ZIP input produces byte-identical output and passes golden compare
             res_zip = app.process_single_extraction(str(zip_path), "SAFVN26468368F9", str(Path(tmp) / "out_zip"), quiet=True)
-            self.assertEqual((Path(res_zip["out_dir"]) / "FW_VPD.txt").read_bytes(), bytes_b)
+            self.assertEqual((Path(res_zip["out_dir"]) / "SAFVN26468368F9.txt").read_bytes(), bytes_b)
+            self.assertFalse((Path(res_zip["out_dir"]) / "FW_VPD.txt").exists())
             golden_dir = Path(tmp) / "golden"
             golden_dir.mkdir(parents=True, exist_ok=True)
             (golden_dir / "FW_VPD.txt").write_bytes(bytes_b)
@@ -226,7 +228,8 @@ class Iom6ghwjReportTest(unittest.TestCase):
             res_a = app.process_single_extraction(str(unit_dir), "SAFVN26468368F2", str(Path(tmp) / "out_a"), quiet=True)
             self.assertEqual(res_a["unit_type"], "IOM 6GHWJ")
             self.assertEqual(res_a["controller"], "ctrla")
-            text_a = (Path(res_a["out_dir"]) / "FW_VPD.txt").read_text(encoding="utf-8")
+            text_a = (Path(res_a["out_dir"]) / "SAFVN26468368F2.txt").read_text(encoding="utf-8")
+            self.assertTrue(res_a["out_dir"].endswith("6GHWJ_SAFVN26468368F2"))
             self.assertIn("|0573|FW match: Component: ctrla 0", text_a)
             self.assertIn("|3898|Checking ctrla customer VPD (ID = 49) ...", text_a)
             self.assertNotIn("Checking ctrlb", text_a)
@@ -239,7 +242,8 @@ class Iom6ghwjReportTest(unittest.TestCase):
             bad_out = Path(tmp) / "bad_sn"
             with self.assertRaises(ValueError):
                 app.process_single_extraction(str(unit_dir), "SAFVN9999999999", str(bad_out), quiet=True)
-            self.assertFalse((bad_out / "SAFVN9999999999" / "FW_VPD.txt").exists())
+            self.assertFalse((bad_out / "6GHWJ_SAFVN9999999999").exists())
+            self.assertFalse((bad_out / "SAFVN9999999999").exists())
 
             s7_clean = [l.rstrip("\r\n") for l in app.clean_log_lines(str(s7_path))]
             s2_clean = [l.rstrip("\r\n") for l in app.clean_log_lines(str(s2_path))]

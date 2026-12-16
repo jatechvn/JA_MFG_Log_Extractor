@@ -220,7 +220,7 @@ class DellFan5u11jvxTest(unittest.TestCase):
                 self.assertEqual(res["unit_type"], "Fan 5U")
                 self.assertEqual(res["controller"], f"fan{expected_idx}")
                 self.assertEqual(res["warnings"], [])
-                report_bytes = (out_dir / sn / "FW_VPD.txt").read_bytes()
+                report_bytes = (out_dir / f"11JVX_{sn}" / f"{sn}.txt").read_bytes()
                 self.assertIn(f"VPD {122 + expected_idx} (0) - Fan Controller VPD {expected_idx + 1}".encode("ascii"), report_bytes)
                 self.assertEqual(len(report_bytes.decode("utf-8").split("\r\n")), 28)
                 self.assertIn(b"\r\n", report_bytes)
@@ -228,16 +228,17 @@ class DellFan5u11jvxTest(unittest.TestCase):
 
             res_zip = app.process_single_extraction(str(zip_path), "FTV0998648G00AH", str(out_zip), quiet=True)
             self.assertEqual(res_zip["controller"], "fan4")
-            b_dir = (out_dir / "FTV0998648G00AH" / "FW_VPD.txt").read_bytes()
-            b_zip = (out_zip / "FTV0998648G00AH" / "FW_VPD.txt").read_bytes()
+            target_dir = out_dir / "11JVX_FTV0998648G00AH"
+            b_dir = (target_dir / "FTV0998648G00AH.txt").read_bytes()
+            b_zip = (out_zip / "11JVX_FTV0998648G00AH" / "FTV0998648G00AH.txt").read_bytes()
             self.assertEqual(b_dir, b_zip)
 
             sample_dir = Path(tmp) / "sample"
-            shutil.copytree(out_dir / "FTV0998648G00AH", sample_dir)
-            matched, _ = app.compare_with_golden_sample(str(out_dir / "FTV0998648G00AH"), str(sample_dir))
+            shutil.copytree(target_dir, sample_dir)
+            matched, _ = app.compare_with_golden_sample(str(target_dir), str(sample_dir))
             self.assertTrue(matched)
-            (sample_dir / "FW_VPD.txt").write_text("tampered\n", encoding="utf-8")
-            matched_after, _ = app.compare_with_golden_sample(str(out_dir / "FTV0998648G00AH"), str(sample_dir))
+            (sample_dir / "FTV0998648G00AH.txt").write_text("tampered\n", encoding="utf-8")
+            matched_after, _ = app.compare_with_golden_sample(str(target_dir), str(sample_dir))
             self.assertFalse(matched_after)
 
             batch_items = app.scan_parent_folder_for_logs(str(dell_parent), default_output_base=str(out_dir))
@@ -248,6 +249,7 @@ class DellFan5u11jvxTest(unittest.TestCase):
             out_err = Path(tmp_err) / "out"
             with self.assertRaisesRegex(ValueError, "no Fan Controller VPD"):
                 app.process_single_extraction(str(unit_dir), "FTV999999999999", str(out_err), quiet=True)
+            self.assertFalse((out_err / "11JVX_FTV999999999999").exists())
             self.assertFalse((out_err / "FTV999999999999").exists())
 
 

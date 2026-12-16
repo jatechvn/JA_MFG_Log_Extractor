@@ -225,16 +225,18 @@ class DellChassis2u12Test(unittest.TestCase):
             self.assertEqual(res_dir["controller"], "-")
             self.assertEqual(res_dir["warnings"], [])
 
-            fw_vpd_dir = Path(res_dir["out_dir"]) / "FW_VPD.txt"
+            self.assertTrue(res_dir["out_dir"].endswith("WTK5R_SGFVN2646836208"))
+            fw_vpd_dir = Path(res_dir["out_dir"]) / "SGFVN2646836208.txt"
             self.assertTrue(fw_vpd_dir.is_file())
-            self.assertFalse((Path(res_dir["out_dir"]) / "SGFVN2646836208.txt").exists())
+            self.assertFalse((Path(res_dir["out_dir"]) / "FW_VPD.txt").exists())
 
             raw_bytes = fw_vpd_dir.read_bytes()
             self.assertTrue(raw_bytes.endswith(b"-----------------------------------------------------------------------------\r\n\r\n"))
 
             out_zip = Path(tmp) / "out_zip"
             res_zip = app.process_single_extraction(str(zip_path), "SGFVN2646836208", str(out_zip), quiet=True)
-            fw_vpd_zip = Path(res_zip["out_dir"]) / "FW_VPD.txt"
+            self.assertTrue(res_zip["out_dir"].endswith("WTK5R_SGFVN2646836208"))
+            fw_vpd_zip = Path(res_zip["out_dir"]) / "SGFVN2646836208.txt"
             self.assertEqual(fw_vpd_zip.read_bytes(), raw_bytes)
 
             golden_dir = Path(tmp) / "golden"
@@ -249,7 +251,8 @@ class DellChassis2u12Test(unittest.TestCase):
             bad_out = Path(tmp) / "bad_sn_out"
             with self.assertRaises(ValueError):
                 app.process_single_extraction(str(unit_dir), "SGFVN9999999999", str(bad_out), quiet=True)
-            self.assertFalse((bad_out / "SGFVN9999999999" / "FW_VPD.txt").exists())
+            self.assertFalse((bad_out / "G1JNY_SGFVN9999999999").exists())
+            self.assertFalse((bad_out / "SGFVN9999999999").exists())
 
             base_clean = [l.rstrip("\r\n") for l in app.clean_log_lines(str(
                 unit_dir / "job-2026-11-11T12.37-b46328f" / "test-results"
@@ -293,6 +296,7 @@ class DellChassis2u12Test(unittest.TestCase):
             out_dir = Path(tmp) / "out"
             res = app.process_single_extraction(str(unit_dir), "SGFVN2632836201", str(out_dir), quiet=True)
             self.assertEqual(res["unit_type"], "Chassis")
+            self.assertTrue(res["out_dir"].endswith("NP0W0_SGFVN2632836201"))
             self.assertTrue((Path(res["out_dir"]) / "SGFVN2632836201.txt").is_file())
             self.assertFalse((Path(res["out_dir"]) / "FW_VPD.txt").exists())
 

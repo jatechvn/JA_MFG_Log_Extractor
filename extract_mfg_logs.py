@@ -25,11 +25,16 @@ from module.console_style import Color
 from module.extract_basic import extract_chassis_vpd, extract_fw, extract_vpd
 from module.extract_chassis_2u12 import (
     CHASSIS_2U12_PART_NUMBERS,
+    CHASSIS_2U24_PART_NUMBERS,
     CHASSIS_2U12_REPORT_NAME,
     check_is_chassis_2u12,
+    check_is_chassis_2u24,
     detect_chassis_2u12_pn,
+    detect_chassis_2u24_pn,
     extract_chassis_2u12_vpd,
     extract_chassis_2u12_logs,
+    extract_chassis_2u24_vpd,
+    extract_chassis_2u24_logs,
 )
 from module.extract_chassis_5u import (
     check_is_chassis_5u_dell,
@@ -169,6 +174,8 @@ from module.log_io import (
     clean_log_lines,
     write_extracted_file,
     resolve_output_paths,
+    format_report_filename,
+    format_unit_folder_name,
     is_archive_path,
     strip_archive_ext,
     find_test_results_dir,
@@ -189,7 +196,7 @@ from module.reporting import (
 
 APP_NAME = "JA_MFG_Log_Extractor"
 APP_TITLE = "CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS)"
-APP_VERSION = "1.8.5"
+APP_VERSION = "1.8.6"
 APP_BUILD = "0"
 
 # Enable ANSI escape sequences on Windows console
@@ -382,6 +389,7 @@ def run_cycle_time_analysis(batch_items, output_csv_path=None, diagnose=False):
                     ("Fan 5U" if check_is_fan_5u_11jvx(tr_dir, logical_name, meta.get("part_number", "")) else
                      ("Chassis 5U" if ("W47DG" in logical_root or "5U_Dell" in logical_root or "5U84" in logical_root or "F8JVR" in logical_root or str(meta.get("part_number", "")).strip().upper() in ("W47DG", "7PNTN", "F8JVR")) else
                      ("Chas 2U12" if check_is_chassis_2u12(tr_dir, logical_name, meta.get("part_number", "")) else
+                     ("Chas 2U24" if check_is_chassis_2u24(tr_dir, logical_name, meta.get("part_number", "")) else
                      ("Chassis" if first_sn.startswith("SGF") else
                       ("PSU" if first_sn.startswith("PM") else
                        ("Chas S1H41" if check_is_s1h41(logical_name, meta.get("part_number", "")) else
@@ -392,7 +400,7 @@ def run_cycle_time_analysis(batch_items, output_csv_path=None, diagnose=False):
                             ("Chas S3T80" if check_is_s3t80(logical_name, meta.get("part_number", "")) else
                              ("IO P61070" if check_is_p61070(logical_name, meta.get("part_number", "")) else
                               ("IOM 6GHWJ" if check_is_iom_6ghwj(tr_dir, logical_name, meta.get("part_number", "")) else
-                               ("IOM XR0PC" if check_is_iom_xr0pc(tr_dir, logical_name, meta.get("part_number", "")) else "IO"))))))))))))))
+                               ("IOM XR0PC" if check_is_iom_xr0pc(tr_dir, logical_name, meta.get("part_number", "")) else "IO")))))))))))))))
                 )
                 print(f"\n  {Color.BRIGHT_CYAN}● Log Unit:{Color.RESET} {Color.WHITE}{logical_name}{Color.RESET}")
                 print(f"    ├─ {Color.GRAY}SN / Part Number :{Color.RESET} {Color.BOLD}{sn_disp}{Color.RESET} (PN: {meta['part_number']})")
@@ -403,7 +411,8 @@ def run_cycle_time_analysis(batch_items, output_csv_path=None, diagnose=False):
                 status_color = Color.BRIGHT_GREEN if meta['test_status'] == "PASS" else Color.BRIGHT_RED
                 print(f"    └─ {Color.GRAY}Test Steps       :{Color.RESET} {status_color}{meta['test_status']}{Color.RESET} (Total: {meta['total_steps']} | Pass: {meta['pass_steps']} | Fail: {meta['fail_steps']} | Skip: {meta['skip_steps']})")
 
-                diag_target_dir = os.path.join(output_base if output_base else reports_root, first_sn or logical_name)
+                diag_folder = format_unit_folder_name(meta.get("part_number", ""), first_sn) if first_sn else logical_name
+                diag_target_dir = os.path.join(output_base if output_base else reports_root, diag_folder)
                 if diagnose or meta["test_status"] == "FAIL":
                     diag_lines = analyze_test_failures(working_dir, tr_dir, out_dir=diag_target_dir, warnings=[], force_write=diagnose)
                     if diag_lines:

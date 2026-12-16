@@ -123,9 +123,45 @@ def write_extracted_file(filepath, lines, trim_last_newline=True):
                 f.write(line)
 
 
-def resolve_output_paths(base_output_dir, target_sn, is_chassis, unit_root=None):
+_REPORT_FILENAME_TEMPLATES = {
+    "single": "{sn}.txt",
+    "fw": "FW_{sn}.txt",
+    "vpd": "VPD_{sn}.txt",
+    "fw_raw": "FW_RAW_{sn}.md",
+    "getvpd": "GETVPD_{sn}.txt",
+    "ver": "VER_{sn}.txt",
+    "restore_default": "Restore_Default_{sn}.txt",
+    "provisioning_state": "Provisioning_State_{sn}.txt",
+}
+
+
+def format_unit_folder_name(part_number, target_sn):
+    """Build `<PN>_<SN>` folder name with Windows-safe PN sanitization and `<SN>` fallback."""
+    sn = (target_sn or "").strip()
+    raw_pn = (part_number or "").strip().upper()
+    if raw_pn in ("", "-", "N/A", "UNKNOWN", "NONE"):
+        pn = ""
+    else:
+        pn = re.sub(r'[<>:"/\\|?*\s]+', "_", raw_pn).strip("_")
+    if pn and sn and not sn.upper().startswith(f"{pn}_"):
+        return f"{pn}_{sn}"
+    return sn or pn
+
+
+def format_report_filename(kind, target_sn):
+    """Format a standardized Type-A report filename for `kind` and `target_sn`."""
+    sn = (target_sn or "").strip()
+    if not sn:
+        raise ValueError("Target serial number cannot be empty when formatting report filename.")
+    template = _REPORT_FILENAME_TEMPLATES.get(kind)
+    if not template:
+        raise ValueError(f"Unknown report filename kind: {kind}")
+    return template.format(sn=sn)
+
+
+def resolve_output_paths(base_output_dir, target_sn, is_chassis, unit_root=None, part_number=""):
     """
-    Resolve target output directory and output file paths.
+    Resolve target output directory (`<PN>_<SN>` or `<SN>`) and single-report path.
     """
     if not base_output_dir:
         base_output_dir = get_default_reports_dir()
@@ -139,15 +175,17 @@ def resolve_output_paths(base_output_dir, target_sn, is_chassis, unit_root=None)
             return out_dir, None
 
     abs_base = os.path.abspath(clean_base)
-    if os.path.basename(abs_base.rstrip('\\/')) == target_sn:
+    folder_label = format_unit_folder_name(part_number, target_sn)
+    base_name = os.path.basename(abs_base.rstrip('\\/')).upper()
+    if base_name in {folder_label.upper(), (target_sn or "").strip().upper()}:
         target_dir = abs_base
     else:
-        target_dir = os.path.join(abs_base, target_sn)
+        target_dir = os.path.join(abs_base, folder_label)
 
     os.makedirs(to_long_path(target_dir), exist_ok=True)
 
     if is_chassis:
-        chassis_file = os.path.join(target_dir, f"{target_sn}.txt")
+        chassis_file = os.path.join(target_dir, format_report_filename("single", target_sn))
         return target_dir, chassis_file
     else:
         return target_dir, None

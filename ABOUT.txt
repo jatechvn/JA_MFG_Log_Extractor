@@ -2,43 +2,41 @@
 CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG MFG (IO, CHASSIS & PSU UNITS)
 ================================================================================
 Tên dự án      : JA_MFG_Log_Extractor
-Tên ứng dụng   : Manufacturing Log Extractor (IO, IOM RPC73/9D57G/6GHWJ/XR0PC, Chassis 2U/2U12/4U/5U, Fan 5U, PSU 2U/5U & HPE MSA 2070)
-Phiên bản      : 1.8.5
-Ngày phát hành : 2026-12-13
+Tên ứng dụng   : Manufacturing Log Extractor (IO, IOM RPC73/9D57G/6GHWJ/XR0PC, Chassis 2U/2U12/2U24/4U/5U, Fan 5U, PSU 2U/5U & HPE MSA 2070)
+Phiên bản      : 1.8.6
+Ngày phát hành : 2026-12-16
 Bản quyền      : (C) 2026 JA-Tech System / Foxconn CESBG Vietnam
 
 MÔ TẢ HỆ THỐNG:
 Công cụ tự động hóa chuyên dụng phục vụ dây chuyền sản xuất và trích xuất báo cáo
 kiểm thử từ hệ sinh thái log kiểm thử CTP / Avocado thô cho các dòng thiết bị
 Seagate & đối tác Enterprise (IO Controller 2U, IOM RPC73/9D57G/6GHWJ/XR0PC, Chassis 2U EBOD,
-Chassis 2U12 G1JNY/WTK5R, Chassis 4U Juno/Oracle, Chassis 5U Dell W47DG/7PNTN/F8JVR,
-Fan 5U 11JVX, PSU 2U DYJW5 & PSU 5U 0R4C4, cùng toàn bộ hệ sinh thái HPE MSA 2070:
-P61070-001, S1H41-62001, S1H42-62001, S1H44-62001, S1H47-62001, S1H48-62001, S3T80-62001).
+Chassis 2U12 G1JNY/WTK5R, Chassis 2U24 TYNP0/W7DDK, Chassis 4U Juno/Oracle, Chassis 5U Dell
+W47DG/7PNTN/F8JVR, Fan 5U 11JVX, PSU 2U DYJW5 & PSU 5U 0R4C4, cùng toàn bộ hệ sinh thái
+HPE MSA 2070: P61070-001, S1H41-62001, S1H42-62001, S1H44-62001, S1H47-62001, S1H48-62001, S3T80-62001).
 
-TÍNH NỔI BẬT (v1.8.5):
-1. Tách Chuẩn Độc Lập cho Dell Controller IOM `XR0PC` (`module/extract_iom_6ghwj.py`):
-   - Phân biệt rạch ròi giữa `IOM 6GHWJ` (`6GHWJ`) và `IOM XR0PC` (`XR0PC`), gán đúng nhãn
-     `Product_Family=IOM XR0PC` khi nhận diện qua PN metadata, tên gói log hoặc PCD.
-   - Bóc tách `FW_VPD.txt` (148 dòng, CRLF, không có dòng trống cuối file) chuẩn xác theo
-     mẫu `XR0PC`: 9 dòng Step 02 `|0250|Canister firmware..CPLD` (gán `ctrla`/`ctrlb` qua
-     `/dev/sg1`/`/dev/sg2`), giữ nguyên timestamp gốc ở các khối `FW match: Component: <ctrl>`,
-     dòng 40 trống sạch (`""`), `VPD 49 (1) - Canister Customer`, và đầy đủ bảng
-     `Checking <ctrl> customer VPD (ID = 49)` tới hết đường kẻ sau `fru_description`.
-   - Bảo toàn 100% hành vi và byte đầu ra của `IOM 6GHWJ`.
-2. Mở rộng Bộ Kiểm Thử Tự Động Toàn Diện (96/96 Unit Tests Pass):
-   - Bổ sung 3 unit tests trong `tests/test_iom_xr0pc_reports.py`, nâng tổng số lên 96 tests
-     kiểm chứng 100% byte-for-byte SHA256 cho toàn bộ các thiết bị mới và cũ.
-3. Kiến trúc Module hóa Tinh gọn 17 Submodules (`module/`) & Hỗ trợ Đa Dòng Thiết Bị:
-   - Hỗ trợ trọn bộ 7 dòng HPE MSA 2070 (`P61070-001`, `S1H41-62001`, `S1H42-62001`,
-     `S1H44-62001`, `S1H47-62001`, `S1H48-62001`, `S3T80-62001`) cùng hệ sinh thái Dell
-     5U (`W47DG`, `7PNTN`, `F8JVR`), Fan 5U (`11JVX`), 2U12 (`G1JNY`/`WTK5R`), và IOM
-     (`RPC73`, `9D57G`, `6GHWJ`, `XR0PC`).
+TÍNH NỔI BẬT (v1.8.6):
+1. Hỗ trợ Dell Chassis 2U24 (`TYNP0` / `W7DDK`) (`module/extract_chassis_2u12.py`):
+   - Tái sử dụng bộ phân tích VPD 18 dùng chung, xuất báo cáo `<SN>.txt` (126 dòng, CRLF,
+     không có dòng trống cuối file) từ Step 07 `vpd_validation` kèm đối chiếu chéo `serial_number`.
+2. Chuẩn hóa Tên Thư mục `<PN>_<SN>` & Quy tắc Tên Tệp Báo cáo Type-A:
+   - Thư mục đầu ra chuẩn hóa theo dạng `<App_Dir>/reports/<PN>_<Target_SN>/` (fallback
+     `<Target_SN>/` nếu thiếu PN, tránh lồng ghép khi đường dẫn đã có sẵn `<PN>_<SN>`).
+   - Chuẩn hóa tên tệp Type-A đồng bộ toàn hệ thống:
+     * Nhóm 1 tệp `.txt` -> `<SN>.txt` (2U, 2U12, 2U24, Fan 5U, IOM RPC73/9D57G/6GHWJ/XR0PC, PSU)
+     * Nhóm 2 tệp `.txt` -> `FW_<SN>.txt`, `VPD_<SN>.txt` (IO chuẩn, Chassis 5U)
+     * Nhóm HPE MSA -> `FW_<SN>.txt`, `FW_RAW_<SN>.md`
+     * Nhóm Juno 4U -> `FW_<SN>.txt`, `VPD_<SN>.txt`, `GETVPD_<SN>.txt`, `VER_<SN>.txt`,
+       `Restore_Default_<SN>.txt`, `Provisioning_State_<SN>.txt`
+   - `compare_with_golden_sample()` hỗ trợ đối soát trực tiếp Type-A và tự động ánh xạ ngược
+     với các thư mục Golden Sample đặt tên theo chuẩn cũ (`FW.txt`, `VPD.txt`, `FW_VPD.txt`...).
+3. Mở rộng Bộ Kiểm Thử Tự Động Toàn Diện (104/104 Unit Tests Pass):
+   - Bổ sung `tests/test_chassis_2u24_tynp0.py` (4 tests) và `tests/test_naming_conventions.py`
+     (4 tests), nâng tổng số lên 104 tests kiểm chứng 100% byte-for-byte SHA256.
 4. Kế thừa Trọn vẹn Phân hệ Kết nối Từ xa & Phân tích Thông minh:
    - Kết nối trực tiếp hoặc qua Indirect Bridge `172.21.168.241` -> `172.19.*.*`.
-   - Selective Fast Fetch (1–3 giây), lưu báo cáo tập trung tại `<App_Dir>/reports/<Target_SN>/`.
-   - Bảng kết quả lọc thông minh P/F, phân tích Cycle Time (`Cycle_Time_Summary.csv`),
-     chẩn đoán lỗi tự động (`ERROR_SUMMARY.txt`), đối soát Golden Sample (`--verify-sample`),
-     và xử lý hàng loạt đa luồng (`--workers 4`).
+   - Selective Fast Fetch (1–3 giây), phân tích Cycle Time (`Cycle_Time_Summary.csv`),
+     chẩn đoán lỗi tự động (`ERROR_SUMMARY.txt`), và xử lý hàng loạt đa luồng (`--workers 4`).
 
 CÔNG NGHỆ SỬ DỤNG:
 - Ngôn ngữ: Python 3.10+ (Tích hợp sẵn `paramiko` và thư viện chuẩn `xml` trong `python_runtime` Portable).

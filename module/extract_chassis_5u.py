@@ -6,6 +6,8 @@ import re
 from .log_io import (
     find_step_dir,
     find_test_results_dir,
+    format_report_filename,
+    format_unit_folder_name,
     get_default_reports_dir,
     get_log_package_pn,
     get_log_unit_root,
@@ -644,11 +646,6 @@ def extract_chassis_5u_dell_logs(input_dir, target_sn, output_base, part_number=
     clean_base = output_base.strip(' "\' \t\r\n')
     abs_base = os.path.abspath(clean_base)
 
-    if os.path.basename(abs_base.rstrip('\\/')) == target_sn:
-        output_dir = abs_base
-    else:
-        output_dir = os.path.join(abs_base, target_sn)
-
     # Find step directories
     fw_step_dir = find_chassis_5u_fw_step_dir(test_results_dir)
     fw_log_path = os.path.join(fw_step_dir, "debug.log")
@@ -674,6 +671,14 @@ def extract_chassis_5u_dell_logs(input_dir, target_sn, output_base, part_number=
         part_number,
         s07_lines=s07_lines,
     )
+    folder_label = format_unit_folder_name(variant_pn, target_sn)
+    if os.path.basename(abs_base.rstrip('\\/')).upper() in {folder_label.upper(), (target_sn or "").strip().upper()}:
+        output_dir = abs_base
+    else:
+        output_dir = os.path.join(abs_base, folder_label)
+
+    fw_report_name = format_report_filename("fw", target_sn)
+    vpd_report_name = format_report_filename("vpd", target_sn)
 
     if variant_pn == "F8JVR":
         fw_all_lines = extract_f8jvr_fw_snapshot(s07_lines) + [""] + extract_f8jvr_expander_wwns(s07_lines)
@@ -688,13 +693,12 @@ def extract_chassis_5u_dell_logs(input_dir, target_sn, output_base, part_number=
         vpd_lines_out = [l + '\n' for l in vpd_full_text.splitlines()]
 
         os.makedirs(to_long_path(output_dir), exist_ok=True)
-        fw_out_path = os.path.join(output_dir, "FW.txt")
-        vpd_out_path = os.path.join(output_dir, "VPD.txt")
+        fw_out_path = os.path.join(output_dir, fw_report_name)
+        vpd_out_path = os.path.join(output_dir, vpd_report_name)
         write_extracted_file(fw_out_path, [l + "\n" for l in fw_all_lines], trim_last_newline=True)
         write_extracted_file(vpd_out_path, vpd_lines_out, trim_last_newline=True)
         return output_dir, [fw_out_path, vpd_out_path]
 
-    os.makedirs(to_long_path(output_dir), exist_ok=True)
     saved_paths = []
     is_7pntn = variant_pn == "7PNTN"
 
@@ -756,7 +760,7 @@ def extract_chassis_5u_dell_logs(input_dir, target_sn, output_base, part_number=
     fw_all_lines = fw_b1 + [""] + fan_fw + fw_b2 + [""] + fw_b3
     if is_7pntn:
         fw_all_lines = [strip_5u_log_code(line) for line in fw_all_lines]
-    fw_out_path = os.path.join(output_dir, "FW.txt")
+    fw_out_path = os.path.join(output_dir, fw_report_name)
 
     # 2. Generate VPD.txt
     vpd_b1 = []
@@ -882,7 +886,8 @@ def extract_chassis_5u_dell_logs(input_dir, target_sn, output_base, part_number=
         all_vpd_sections.extend(extract_7pntn_fan_vpd(s06_lines))
     vpd_full_text = '\n\n'.join('\n'.join(sec) for sec in all_vpd_sections)
     vpd_lines_out = [l + '\n' for l in vpd_full_text.splitlines()]
-    vpd_out_path = os.path.join(output_dir, "VPD.txt")
+    vpd_out_path = os.path.join(output_dir, vpd_report_name)
+    os.makedirs(to_long_path(output_dir), exist_ok=True)
     write_extracted_file(fw_out_path, [l + "\n" for l in fw_all_lines], trim_last_newline=True)
     saved_paths.append(fw_out_path)
     write_extracted_file(vpd_out_path, vpd_lines_out, trim_last_newline=True)
