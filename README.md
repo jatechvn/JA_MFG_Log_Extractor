@@ -1,6 +1,6 @@
 # JA_MFG_Log_Extractor
 
-![Version](https://img.shields.io/badge/version-1.8.6-blue)
+![Version](https://img.shields.io/badge/version-1.8.7-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/license-Proprietary-orange)
@@ -25,7 +25,8 @@
 | **HPE MSA Chassis 16Gb SFF** | `S1H42-62001` (`1VAD4ZB...`, `2MXD3DG...`) | `FW.txt`, `FW_RAW.md` | HPE MSA 2070 16Gb FC SFF Chassis theo Section 4 FAIR. Xuất `FW.txt` (8 lệnh chuẩn gồm `show frus secrets detail`, 24 SFF slots, 16Gb FC ports, `show advanced-settings`) và `FW_RAW.md`. |
 | **HPE MSA Chassis 10/25GbE iSCSI SFF** | `S1H44-62001` (`1VAD4ZB...`, `2MXD43G...`) | `FW.txt`, `FW_RAW.md` | HPE MSA 2070 10/25GbE iSCSI SFF Chassis theo Section 4 FAIR. Xuất `FW.txt` (8 lệnh chuẩn, controller `P61071-001`, ports iSCSI kèm `Port Details` 11 trường, 24 SFF slots, `show advanced-settings`) và `FW_RAW.md`. |
 | **HPE MSA Chassis 12Gb SAS LFF** | `S1H47-62001` (`1VAD4ZB...`, `2MXD3DG...`) | `FW.txt`, `FW_RAW.md` | HPE MSA 2070 12Gb SAS LFF Chassis theo Section 4 FAIR. Xuất `FW.txt` (8 lệnh chuẩn, midplane `P62783-001`, controller `P61073-001`, ports SAS 12Gb kèm Lanes, 12 LFF slots, `show advanced-settings`) và `FW_RAW.md`. |
-| **HPE MSA Chassis 12Gb SAS SFF** | `S1H48-62001` (`1VAD4ZB...`, `2MXD3DG...`) | `FW.txt`, `FW_RAW.md` | HPE MSA 2070 12Gb SAS SFF Chassis theo Section 4 FAIR. Xuất `FW.txt` (8 lệnh chuẩn, controller P61073-001, ports SAS 12Gb kèm Lanes, 24 SFF slots, `show advanced-settings`) và `FW_RAW.md`. |
+| **HPE MSA Chassis 12Gb SAS SFF** | `S1H48-62001` (`1VAD4ZB...`, `2MXD3DG...`) | `FW_<SN>.txt`, `FW_RAW_<SN>.md` | HPE MSA 2070 12Gb SAS SFF Chassis theo Section 4 FAIR. Xuất `FW_<SN>.txt` (8 lệnh chuẩn, controller P61073-001, ports SAS 12Gb kèm Lanes, 24 SFF slots, `show advanced-settings`) và `FW_RAW_<SN>.md`. |
+| **HPE MSA 2U Drive Enclosure** | `S1H54-62001` / `S1H55-62001` (`1VAD59B...`, `ACVD38W...`) | `<SN>.txt` | HPE MSA 2U 12d Drive Enclosure (`S1H54A` / `S1H55A`). Xuất `<SN>.txt` (181 dòng, 12 khối Section 4 Mini FAIR: FW 23 dòng + VPD 16/18/19/49×2/60/61/40/41/48×2 từ Step 06 & Step 07). |
 | **HPE MSA Chassis 32Gb SFF** | `S3T80-62001` (`1VAD4ZB...`, `ACVD23W...`) | `FW.txt`, `FW_RAW.md` | HPE MSA 2070 32Gb FC SFF Chassis theo Section 4 FAIR. Xuất `FW.txt` (7 lệnh chuẩn gồm `show fru secrets detail` / `Midplane Information`, 24 SFF slots, 32Gb ports) và `FW_RAW.md`. |
 | **PSU 2U & 5U** | `PMV...` / `DYJW5` / `0R4C4` | `Controller FW, Drive FW, Serial Number Tracking & Test History.txt` | Bóc tách tích hợp 4 phần từ Step 06 (`PCM firmware`, `VPD 40/41 hex diff`) và Step 07 (`VPD 60/61 hex dump`, `Customer VPD validation`). Tự động nhận diện 2U (`DYJW5` 117 dòng) vs 5U (`0R4C4` 116 dòng), phân định `psu0` (PCM 1) hoặc `psu1` (PCM 2). |
 | **IO Controller chuẩn** | `SAF...` | `FW.txt`, `VPD.txt` | Tự động phân tích vai trò `ctrla` / `ctrlb` dựa theo thứ tự xuất hiện của SN trong tên thư mục. |
@@ -35,8 +36,13 @@
 
 ---
 
-## 🚀 Tính năng nổi bật (v1.8.6)
+## 🚀 Tính năng nổi bật (v1.8.7)
 
+- ⚡ **Hỗ trợ HPE MSA 2U 12d Drive Enclosure (`S1H54-62001` & `S1H55-62001`)**:
+  - Tạo module chuyên biệt `module/extract_s1h54.py` (`Chas S1H54` & `Chas S1H55`), ưu tiên định tuyến trước nhánh PSU/2U để tránh nhận nhầm gói log JBOD CTO.
+  - Xuất `<SN>.txt` (181 dòng, 12 khối FW + VPD từ Step 06 & Step 07) vào `<PN>_<SN>/` với đối chiếu chéo `customer_sn`/`tla_sn`.
+- 🧪 **Mở rộng Bộ Kiểm Thử Tự Động Toàn Diện (110 Unit Tests)**:
+  - Bổ sung `tests/test_s1h54_reports.py` (6 tests cho `S1H54-62001` & `S1H55-62001`), nâng tổng số lên 110 tests vượt qua 100% byte-for-byte SHA256.
 - 📁 **Chuẩn hóa Thư mục `<PN>_<SN>` & Tên Tệp Báo cáo Type-A**:
   - Toàn bộ báo cáo được lưu tại `<App_Dir>/reports/<PN>_<Target_SN>/` (fallback `<Target_SN>/` nếu thiếu PN) với tên tệp gắn Serial Number: `<SN>.txt` (1-file), `FW_<SN>.txt` / `VPD_<SN>.txt` (2-file), `FW_<SN>.txt` / `FW_RAW_<SN>.md` (HPE MSA), và 6 tệp `<Kind>_<SN>.txt` (Juno 4U).
   - `compare_with_golden_sample()` hỗ trợ đối soát trực tiếp Type-A và tự động ánh xạ ngược với các thư mục Golden Sample chuẩn cũ.
@@ -139,6 +145,7 @@ JA_MFG_Log_Extractor/
 │   ├── extract_s1h44.py     # Parser cho HPE MSA 2070 10/25GbE iSCSI SFF Chassis S1H44-62001
 │   ├── extract_s1h47.py     # Parser cho HPE MSA 2070 12Gb SAS LFF Chassis S1H47-62001
 │   ├── extract_s1h48.py     # Parser cho HPE MSA 2070 12Gb SAS SFF Chassis S1H48-62001
+│   ├── extract_s1h54.py     # Parser cho HPE MSA 2U Drive Enclosure S1H54-62001 & S1H55-62001
 │   ├── extract_s3t80.py     # Parser cho HPE MSA 2070 32Gb FC SFF Chassis S3T80-62001
 │   ├── extraction_workflows.py # Điều phối quy trình trích xuất (Local, Remote, Batch)
 │   ├── reporting.py         # Tổng hợp báo cáo, Cycle Time, Golden Sample diff & chẩn đoán
@@ -150,7 +157,7 @@ JA_MFG_Log_Extractor/
 │   ├── ip_utils.py          # Chuẩn hóa IP rút gọn (116.174 / 116174 -> 172.19.116.174)
 │   ├── winrm_socket.py      # Socket-like adapter cho WinRM Bridge
 │   └── winrm_bridge.ps1     # Kịch bản PowerShell TCP Bridge trên trạm trung gian
-├── tests/                   # Bộ 104 kiểm thử tự động toàn diện
+├── tests/                   # Bộ 110 kiểm thử tự động toàn diện
 ├── config_sample.json       # Mẫu cấu hình kết nối từ xa (sao chép thành config.json)
 ├── Chay_Tool_Log.bat        # Trình khởi chạy thích ứng Windows
 ├── mau_danh_sach_log.csv    # File CSV mẫu cho chế độ xử lý hàng loạt

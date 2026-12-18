@@ -336,9 +336,44 @@
 - **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.8.6_Windows_x64.zip`, cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập vượt qua hoàn toàn.
 - **Tài liệu & Đồng bộ**: Đồng bộ `v1.8.6` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.
 
+## 2026-12-17 — HPE MSA 2U 12d LFF Drive Enclosure (`S1H54-62001` / `S1H54A`)
+
+- **Phát hiện vấn đề & Triển khai mới**:
+  - Trước đây, gói log JBOD CTO `jbod_cto_test_uut0_S1H54-62001_1VAD59B008_20261204-092528` bị nhận nhầm sang nhánh `PSU` (do `check_is_psu()` bắt `PWR SPLY`/`PCM 1`/`PSMI`), chỉ xuất 34 dòng PCM/VPD 60 thiếu phần lớn FW/VPD.
+  - Tạo [module/extract_s1h54.py](../module/extract_s1h54.py) (`check_is_s1h54()`, `extract_s1h54_fw_summary()`, `extract_s1h54_step06_blocks()`, `extract_s1h54_step07_blocks()`, `validate_s1h54_target_sn()`, `extract_s1h54_logs()`) và đấu nối ưu tiên trước `is_psu` / `is_chassis_2u` trên [module/extraction_workflows.py](../module/extraction_workflows.py), [module/reporting.py](../module/reporting.py) (`"Chas S1H54": 1`), [module/cli_ui.py](../module/cli_ui.py) và [extract_mfg_logs.py](../extract_mfg_logs.py).
+  - Xuất 1 tệp `<SN>.txt` (181 dòng, CRLF, không CRLF cuối file) vào `S1H54-62001_<SN>/` đúng thứ tự 12 khối Section 4 Mini FAIR trang 2–4: tóm tắt FW 23 dòng từ Step 07 (`Canister firmware`..`Battery 2 firmware`), `VPD 16` (`AFTER` + `BEFORE` diff `0000..00b0`) từ Step 06, `VPD 18` & `VPD 19` (`0000..00a0` + `0300..0370`), 2× `VPD 49` (`0000..00a0` + `0360..0370`), `VPD 60` & `VPD 61` (`0000..00a0` + `0360..0380` — bỏ 2 dòng `|0180|`/`|0068|` nhiễu trước VPD 61) từ Step 07, cùng `VPD 40`, `VPD 41` (`0000..0060`) và 2× `VPD 48` (`0000..0050`) cắt cột trái từ Step 06 (chuẩn hóa thứ tự `60 -> 61`, `40 -> 41`), đối chiếu chéo `customer_sn`/`tla_sn` trước khi ghi.
+  - Cập nhật [USERGUIDE.md](../USERGUIDE.md), [docs/AI_CONTEXT.md](AI_CONTEXT.md), [module/README.md](../module/README.md), [tests/README.md](../tests/README.md) và [SKILL.md](../.agents/skills/io-log-extractor/SKILL.md).
+- **Xác minh đã chạy**:
+  - Bổ sung 5 unit test tổng hợp trong [tests/test_s1h54_reports.py](../tests/test_s1h54_reports.py); chạy `python -B -m unittest discover -s tests` đạt **109/109 OK**.
+  - Chạy CLI thực tế vào `verify_20261217_s1h54/` trên `jbod_cto_test_uut0_S1H54-62001_1VAD59B008_20261204-092528` (thư mục `--sn 1VAD59B008`, auto-SN và file `.zip`): cả 3 đầu ra giống hệt byte-for-byte (`S1H54-62001_1VAD59B008/1VAD59B008.txt`, **181 dòng / 13,118 B**, `SHA256[:12] = 8910f0357e41`); `--cycle-time` hiển thị `Product_Family=Chas S1H54`, `Part_Number=S1H54-62001`, `Cycle_Time_Short=21m 01s`.
+  - Hồi quy trên raw thực tế khớp 100%: `0R4C4` (`PMV1104546G0016`, `7883 B`, `697f72967408` MATCH), `S1H41-62001` (`FW_1VAD4ZB004.txt`: `84337acd4f62`, `FW_RAW_1VAD4ZB004.md`: `818b41830082`), `G1JNY` (`SGFVN2646836208`, `9262 B`, `634ad2dfbcd7` MATCH), `CLI --help` = `db1c42dd9943`. `reports/S1H54-62001_1VAD59B008`, `config.json` và `dist/` được giữ nguyên.
+- **Phạm vi chưa xác minh**:
+  - Live SSH/WinRM bridge, UI tương tác Windows, và đóng gói `build.bat` / `dist/` chưa chạy trong đợt này; chỉ mới có 1 bộ raw log `1VAD59B008` thực địa (`S1H54A` / `ACVD38W024` kiểm chứng qua PDF đối chiếu và fixture tổng hợp).
+
+## 2026-12-17 — Mở rộng hỗ trợ `S1H55-62001` (`S1H55A` / `Chas S1H55`, cùng format `S1H54-62001`)
+
+- **Thay đổi triển khai**:
+  - Mở rộng [module/extract_s1h54.py](../module/extract_s1h54.py) với `S1H55_PART_NUMBER`, `S1H55_ALIASES`, `S1H55_UNIT_TYPE`, `detect_s1h54_family_pn()`, `check_is_s1h55()`, `extract_s1h55_logs()` và tham số `part_number` để giữ 100% logic/format 181 dòng (12 khối FW + VPD) dùng chung cho cả `S1H54-62001` và `S1H55-62001`.
+  - Đấu nối `Chas S1H55` vào [module/extraction_workflows.py](../module/extraction_workflows.py) (ưu tiên trước `PSU`, tự động gán `S1H55-62001_<SN>/<SN>.txt`), [module/reporting.py](../module/reporting.py), [module/cli_ui.py](../module/cli_ui.py) và [extract_mfg_logs.py](../extract_mfg_logs.py).
+  - Cập nhật [tests/test_s1h54_reports.py](../tests/test_s1h54_reports.py) (bổ sung test nhận diện `S1H55-62001`/`S1H55A`, PCD fallback, folder/ZIP parity, batch CSV và fail-before-write) cùng [USERGUIDE.md](../USERGUIDE.md), [docs/AI_CONTEXT.md](AI_CONTEXT.md), [module/README.md](../module/README.md), [tests/README.md](../tests/README.md) và [SKILL.md](../.agents/skills/io-log-extractor/SKILL.md).
+- **Xác minh đã chạy**:
+  - `python -B -m unittest discover -s tests`: **110/110 OK**.
+  - Raw thực địa `jbod_cto_test_uut0_S1H55-62001_1VAD59B00M_20261204-101318` (thư mục `--sn 1VAD59B00M`, auto-SN và `.zip` vào `verify_20261217_s1h55/`): cả 3 đầu ra giống hệt nhau tại `S1H55-62001_1VAD59B00M/1VAD59B00M.txt` (**181 dòng / 13,118 B**, `SHA256[:12] = d2896899756a`), `--cycle-time` trả về `Chas S1H55`, `S1H55-62001`, `21m 29s` (`1289s`), `PASS`.
+  - Hồi quy khớp 100%: `S1H54-62001` (`1VAD59B008`: `13,118 B`, `8910f0357e41`), `0R4C4` PSU (`PMV1104546G0016`: `7,883 B`, `697f72967408` MATCH), `CLI --help` = `db1c42dd9943`.
+- **Phạm vi chưa xác minh**:
+  - Chưa chạy live SSH/WinRM bridge, Windows UI tương tác và đóng gói ZIP qua `build.bat` / `dist/`.
+
   - Chạy CLI thực tế vào `verify_20261216_naming/` qua 22 đơn vị & `--batch-dir`:
     - Đối soát `--verify-sample` 100% SHA-256 Byte-for-Byte (gồm alias mẫu cũ) cho `G1JNY` (`G1JNY_SGFVN2646836208/SGFVN2646836208.txt`: `9262 B`, `634ad2dfbcd7`), `NP0W0` (`NP0W0_SGFVN2632836201/SGFVN2632836201.txt`: `8644 B`, `af084bd11f22`), `J2PTD` (`J2PTD_SGFVN26318361A6/SGFVN26318361A6.txt`: `8644 B`, `24f991dc772f`), `11JVX` (`11JVX_FTV0998648G00AH/FTV0998648G00AH.txt`: `1693 B`, `8d1e6169f099`), `6GHWJ` (`6GHWJ_SAFVN26468368F9/SAFVN26468368F9.txt`: `8861 B`, `24a3ca0deeb5`), `XR0PC` (`XR0PC_SAFVN26478368EC/SAFVN26478368EC.txt`: `9340 B`, `5b55ab75317f`), `7PNTN` (`7PNTN_SGFVN26428364DE`, 2/2 MATCH: `ff2229b3167a`, `6a8ac7846f27`), `TD214` (`TD214_SAFVN262883610F`, 2/2 MATCH: `1bd6cde5b8bb`, `4027c7592131`), `0R4C4` (`0R4C4_PMV1104546G0016/PMV1104546G0016.txt`: `7883 B`, `697f72967408`) và Juno 4U (`J024X1-995_FVBTL0000E`, 6/6 MATCH với `reports/FVBTL0000E`).
     - Xác minh đầu ra `<PN>_<SN>` và tên file Type-A cho `TYNP0`, `RPC73`, `9D57G`, `F8JVR`, `W47DG` (`VPD` match `7ee402c43106`), `S1H41`–`S1H48`, `S3T80`, `P61070`, và `--batch-dir` sinh `Cycle_Time_Summary.csv` (`999 B`).
 - **Phạm vi chưa xác minh**:
   - Kết nối SSH/WinRM live tới trạm test thực, hộp thoại Windows tương tác và đóng gói ZIP phát hành qua `build.bat` / `dist/` chưa được chạy trong đợt này; các biến thể alias `WTK5R` và `W7DDK` mới kiểm chứng bằng fixture tổng hợp do chưa có raw log thực địa riêng.
+
+## Release v1.8.7 — 2026-12-18
+
+- **Phát hành v1.8.7 bổ sung HPE MSA 2U Drive Enclosure (`S1H54-62001` & `S1H55-62001`)**: Tích hợp [module/extract_s1h54.py](../module/extract_s1h54.py) và đấu nối ưu tiên trước `is_psu` / `is_chassis_2u` trên [module/extraction_workflows.py](../module/extraction_workflows.py), [module/reporting.py](../module/reporting.py), [module/cli_ui.py](../module/cli_ui.py) và [extract_mfg_logs.py](../extract_mfg_logs.py).
+- **Bộ Kiểm Thử Toàn Diện**: 110 unit tests đạt 100% pass (bổ sung [tests/test_s1h54_reports.py](../tests/test_s1h54_reports.py) với 6 tests), bytecode compileall sạch, CLI help smoke test pass.
+- **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.8.7_Windows_x64.zip`, cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập vượt qua hoàn toàn.
+- **Tài liệu & Đồng bộ**: Đồng bộ `v1.8.7` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.
+
 

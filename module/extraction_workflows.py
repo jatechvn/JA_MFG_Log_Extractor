@@ -76,6 +76,14 @@ from .extract_s1h48 import (
     check_is_s1h48,
     extract_s1h48_logs,
 )
+from .extract_s1h54 import (
+    S1H54_PART_NUMBER,
+    S1H55_PART_NUMBER,
+    check_is_s1h54,
+    check_is_s1h55,
+    detect_s1h54_family_pn,
+    extract_s1h54_logs,
+)
 from .extract_s3t80 import (
     S3T80_CLI_REPORT_NAME,
     S3T80_PART_NUMBER,
@@ -162,6 +170,8 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
         is_chassis_s1h47 = check_is_s1h47(folder_name, part_number)
         is_chassis_s1h48 = check_is_s1h48(folder_name, part_number)
         is_chassis_s3t80 = check_is_s3t80(folder_name, part_number)
+        hpe_jbod_2u_pn = detect_s1h54_family_pn(folder_name, part_number, test_results_dir=test_results_dir)
+        is_chassis_s1h54 = bool(hpe_jbod_2u_pn)
         is_fan_5u = (
             not is_chassis_s1h41
             and not is_chassis_s1h42
@@ -169,6 +179,7 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             and not is_chassis_s1h47
             and not is_chassis_s1h48
             and not is_chassis_s3t80
+            and not is_chassis_s1h54
             and check_is_fan_5u_11jvx(test_results_dir, folder_name, part_number)
         )
         is_chassis_5u_dell = (
@@ -179,6 +190,7 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             and not is_chassis_s1h47
             and not is_chassis_s1h48
             and not is_chassis_s3t80
+            and not is_chassis_s1h54
             and (
                 part_number in ("7PNTN", "F8JVR")
                 or "F8JVR" in folder_name.upper()
@@ -197,6 +209,7 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             and not is_chassis_s1h47
             and not is_chassis_s1h48
             and not is_chassis_s3t80
+            and not is_chassis_s1h54
             and check_is_chassis_2u12(test_results_dir, folder_name, part_number)
         )
         is_chassis_2u24 = (
@@ -209,6 +222,7 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             and not is_chassis_s1h47
             and not is_chassis_s1h48
             and not is_chassis_s3t80
+            and not is_chassis_s1h54
             and check_is_chassis_2u24(test_results_dir, folder_name, part_number)
         )
         iom_me5_pn = (
@@ -225,6 +239,7 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
                 or is_chassis_s1h47
                 or is_chassis_s1h48
                 or is_chassis_s3t80
+                or is_chassis_s1h54
             )
             else detect_iom_me5_pn(test_results_dir, folder_name, part_number)
         )
@@ -236,12 +251,13 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             and not is_chassis_s1h47
             and not is_chassis_s1h48
             and not is_chassis_s3t80
+            and not is_chassis_s1h54
             and target_sn.startswith("SGF")
             and not is_chassis_5u_dell
             and not is_chassis_2u12
             and not is_chassis_2u24
         )
-        is_chassis = is_chassis_2u or is_chassis_4u or is_chassis_5u_dell or is_chassis_s1h41 or is_chassis_s1h42 or is_chassis_s1h44 or is_chassis_s1h47 or is_chassis_s1h48 or is_chassis_s3t80
+        is_chassis = is_chassis_2u or is_chassis_4u or is_chassis_5u_dell or is_chassis_s1h41 or is_chassis_s1h42 or is_chassis_s1h44 or is_chassis_s1h47 or is_chassis_s1h48 or is_chassis_s3t80 or is_chassis_s1h54
 
         unit_type = "-"
         controller = "-"
@@ -472,6 +488,27 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {raw_name} ({len(raw_lines)} dòng) tại:{Color.RESET}")
             log_print(f"  {Color.BOLD}{Color.WHITE}➜ {raw_out_path}{Color.RESET}")
 
+        elif is_chassis_s1h54:
+            out_lines, vpd_log_path = extract_s1h54_logs(test_results_dir, target_sn, part_number=hpe_jbod_2u_pn)
+            out_dir, chassis_file_path = resolve_output_paths(
+                output_base_raw,
+                target_sn,
+                is_chassis=True,
+                unit_root=logical_unit_root,
+                part_number=hpe_jbod_2u_pn,
+            )
+            is_s1h55_unit = hpe_jbod_2u_pn == S1H55_PART_NUMBER
+            unit_type = "Chas S1H55" if is_s1h55_unit else "Chas S1H54"
+            encl_desc = "MSA 2U 24d SFF Encl" if is_s1h55_unit else "MSA 2U 12d LFF Encl"
+            controller = "-"
+            log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ CHASSIS HPE MSA {hpe_jbod_2u_pn}]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}{unit_type} ({encl_desc}){Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
+            log_print(f"{Color.BLUE}📂 Log nguồn:{Color.RESET} {Color.GRAY}{vpd_log_path}{Color.RESET}")
+
+            write_extracted_file(chassis_file_path, out_lines, trim_last_newline=True)
+            saved_paths.append(chassis_file_path)
+            log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {os.path.basename(chassis_file_path)} ({len(out_lines)} dòng) tại:{Color.RESET}")
+            log_print(f"  {Color.BOLD}{Color.WHITE}➜ {chassis_file_path}{Color.RESET}")
+
         else:
             if is_chassis_2u:
                 unit_type = "Chassis"
@@ -636,7 +673,7 @@ def detect_sns_from_folder(folder_path):
     if not matches:
         matches = re.findall(r'[A-Z0-9]{14,}', folder_name)
     pkg_pn = get_log_package_pn(folder_name)
-    if not matches and pkg_pn in ("P61070-001", "S1H41-62001", "S1H42-62001", "S1H44-62001", "S1H47-62001", "S1H48-62001", "S3T80-62001"):
+    if not matches and pkg_pn in ("P61070-001", "S1H41-62001", "S1H42-62001", "S1H44-62001", "S1H47-62001", "S1H48-62001", "S1H54-62001", "S1H55-62001", "S3T80-62001"):
         m_after = re.search(r'_' + re.escape(pkg_pn) + r'_(.+)$', folder_name, re.IGNORECASE)
         if m_after:
             tail = re.sub(r'_\d{8}-\d{6}.*$', '', m_after.group(1))
@@ -1131,7 +1168,7 @@ def run_batch_extraction(
                 "sn": target_sn,
                 "source_target": log_path,
                 "output_base": output_base,
-                "unit_type": "Chassis 4U" if target_sn.startswith("FVB") else ("Fan 5U" if check_is_fan_5u_11jvx(folder_name=os.path.basename(log_path.rstrip("\\/"))) else ("Chassis 5U" if ("W47DG" in log_path or "5U_Dell" in log_path or "5U84" in log_path or "F8JVR" in log_path) else ("Chassis" if target_sn.startswith("SGF") else ("PSU" if target_sn.startswith("PM") else ("Chas S1H41" if check_is_s1h41(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H42" if check_is_s1h42(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H44" if check_is_s1h44(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H47" if check_is_s1h47(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H48" if check_is_s1h48(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S3T80" if check_is_s3t80(os.path.basename(log_path.rstrip("\\/"))) else ("IO P61070" if check_is_p61070(os.path.basename(log_path.rstrip("\\/"))) else "IO"))))))))))),
+                "unit_type": "Chassis 4U" if target_sn.startswith("FVB") else ("Fan 5U" if check_is_fan_5u_11jvx(folder_name=os.path.basename(log_path.rstrip("\\/"))) else ("Chassis 5U" if ("W47DG" in log_path or "5U_Dell" in log_path or "5U84" in log_path or "F8JVR" in log_path) else ("Chas S1H55" if check_is_s1h55(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H54" if check_is_s1h54(os.path.basename(log_path.rstrip("\\/"))) else ("Chassis" if target_sn.startswith("SGF") else ("PSU" if target_sn.startswith("PM") else ("Chas S1H41" if check_is_s1h41(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H42" if check_is_s1h42(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H44" if check_is_s1h44(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H47" if check_is_s1h47(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H48" if check_is_s1h48(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S3T80" if check_is_s3t80(os.path.basename(log_path.rstrip("\\/"))) else ("IO P61070" if check_is_p61070(os.path.basename(log_path.rstrip("\\/"))) else "IO"))))))))))))),
                 "controller": "-",
                 "status": "FAIL",
                 "error": str(e),

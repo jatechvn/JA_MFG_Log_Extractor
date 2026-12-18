@@ -128,6 +128,21 @@ from module.extract_s1h48 import (
     render_s1h48_cli_report,
     render_s1h48_raw_report,
 )
+from module.extract_s1h54 import (
+    S1H54_PART_NUMBER,
+    S1H54_UNIT_TYPE,
+    S1H55_PART_NUMBER,
+    S1H55_UNIT_TYPE,
+    check_is_s1h54,
+    check_is_s1h55,
+    detect_s1h54_family_pn,
+    extract_s1h54_fw_summary,
+    extract_s1h54_step06_blocks,
+    extract_s1h54_step07_blocks,
+    validate_s1h54_target_sn,
+    extract_s1h54_logs,
+    extract_s1h55_logs,
+)
 from module.extract_s3t80 import (
     S3T80_PART_NUMBER,
     S3T80_CLI_REPORT_NAME,
@@ -196,7 +211,7 @@ from module.reporting import (
 
 APP_NAME = "JA_MFG_Log_Extractor"
 APP_TITLE = "CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS)"
-APP_VERSION = "1.8.6"
+APP_VERSION = "1.8.7"
 APP_BUILD = "0"
 
 # Enable ANSI escape sequences on Windows console
@@ -390,6 +405,8 @@ def run_cycle_time_analysis(batch_items, output_csv_path=None, diagnose=False):
                      ("Chassis 5U" if ("W47DG" in logical_root or "5U_Dell" in logical_root or "5U84" in logical_root or "F8JVR" in logical_root or str(meta.get("part_number", "")).strip().upper() in ("W47DG", "7PNTN", "F8JVR")) else
                      ("Chas 2U12" if check_is_chassis_2u12(tr_dir, logical_name, meta.get("part_number", "")) else
                      ("Chas 2U24" if check_is_chassis_2u24(tr_dir, logical_name, meta.get("part_number", "")) else
+                     ("Chas S1H55" if check_is_s1h55(logical_name, meta.get("part_number", ""), test_results_dir=tr_dir) else
+                     ("Chas S1H54" if check_is_s1h54(logical_name, meta.get("part_number", ""), test_results_dir=tr_dir) else
                      ("Chassis" if first_sn.startswith("SGF") else
                       ("PSU" if first_sn.startswith("PM") else
                        ("Chas S1H41" if check_is_s1h41(logical_name, meta.get("part_number", "")) else
@@ -400,7 +417,7 @@ def run_cycle_time_analysis(batch_items, output_csv_path=None, diagnose=False):
                             ("Chas S3T80" if check_is_s3t80(logical_name, meta.get("part_number", "")) else
                              ("IO P61070" if check_is_p61070(logical_name, meta.get("part_number", "")) else
                               ("IOM 6GHWJ" if check_is_iom_6ghwj(tr_dir, logical_name, meta.get("part_number", "")) else
-                               ("IOM XR0PC" if check_is_iom_xr0pc(tr_dir, logical_name, meta.get("part_number", "")) else "IO")))))))))))))))
+                               ("IOM XR0PC" if check_is_iom_xr0pc(tr_dir, logical_name, meta.get("part_number", "")) else "IO")))))))))))))))))
                 )
                 print(f"\n  {Color.BRIGHT_CYAN}● Log Unit:{Color.RESET} {Color.WHITE}{logical_name}{Color.RESET}")
                 print(f"    ├─ {Color.GRAY}SN / Part Number :{Color.RESET} {Color.BOLD}{sn_disp}{Color.RESET} (PN: {meta['part_number']})")

@@ -206,6 +206,8 @@ def validate_extracted_reports(unit_type, saved_paths):
         "Chas S1H44": 2,
         "Chas S1H47": 2,
         "Chas S1H48": 2,
+        "Chas S1H54": 1,
+        "Chas S1H55": 1,
         "Chas S3T80": 2,
         "Chas 2U12": 1,
         "Chas 2U24": 1,

@@ -1,17 +1,18 @@
-# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.8.6
+# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.8.7
 
 Tài liệu hướng dẫn chi tiết các thao tác vận hành, cấu hình kết nối từ xa (Indirect Bridge) và sử dụng công cụ **JA_MFG_Log_Extractor** dành cho kỹ sư kiểm thử (TE), kỹ sư sản xuất (PE), kỹ sư phân tích lỗi (FA) và nhân viên vận hành trạm test.
 
-### Thao tác mới trong v1.8.6
+### Thao tác mới trong v1.8.7
 
-- **Kiến trúc Module hóa (`module/`)**: Phân tách rõ ràng 17 module độc lập (`log_io`, `extract_chassis_5u`, `extract_chassis_2u12`, `extract_fan_5u`, `extract_iom_6ghwj`, `extract_rpc73`, `extract_psu`, `extract_juno`, `extract_basic`, `extract_p61070`, `extract_s1h41`, `extract_s1h42`, `extract_s1h44`, `extract_s1h47`, `extract_s1h48`, `extract_s3t80`, `reporting`, `console_style`, `extraction_workflows`, `cli_ui`), bảo toàn tương thích tuyệt đối cho CLI và launcher.
-- **Hỗ trợ Dòng Sản phẩm HPE MSA 2070 (FAIR)**:
+- **Kiến trúc Module hóa (`module/`)**: Phân tách rõ ràng 18 module độc lập (`log_io`, `extract_chassis_5u`, `extract_chassis_2u12`, `extract_fan_5u`, `extract_iom_6ghwj`, `extract_rpc73`, `extract_psu`, `extract_juno`, `extract_basic`, `extract_p61070`, `extract_s1h41`, `extract_s1h42`, `extract_s1h44`, `extract_s1h47`, `extract_s1h48`, `extract_s1h54`, `extract_s3t80`, `reporting`, `console_style`, `extraction_workflows`, `cli_ui`), bảo toàn tương thích tuyệt đối cho CLI và launcher.
+- **Hỗ trợ Dòng Sản phẩm HPE MSA 2070 / JBOD Enclosure (FAIR)**:
   - `P61070-001`: Xuất `FW_<SN>.txt` (5 lệnh chuẩn CLI) và `FW_RAW_<SN>.md` (bảng Markdown `Versions` 2 cột & dump YAML) từ `test_mfg_restore_default_setting` và `test_restore_defaults_factory_remove_certs`.
   - `S1H41-62001`: Xuất `FW_<SN>.txt` (6 lệnh chuẩn gồm `show license`, đầy đủ Controller A & B, Ports A & B) và `FW_RAW_<SN>.md`.
   - `S1H42-62001`: Xuất `FW_<SN>.txt` (8 lệnh chuẩn gồm `show frus detail`, `show frus secrets detail`, 24 SFF slots, Ports 16Gb và `show advanced-settings`) và `FW_RAW_<SN>.md`.
   - `S1H44-62001`: Xuất `FW_<SN>.txt` (8 lệnh chuẩn gồm `show frus detail`, `show frus secrets detail`, 24 SFF slots, Ports 10/25GbE iSCSI kèm `Port Details` và `show advanced-settings`) và `FW_RAW_<SN>.md`.
   - `S1H47-62001`: Xuất `FW_<SN>.txt` (8 lệnh chuẩn gồm `show frus detail`, `show frus secrets detail`, 12 LFF slots, Ports SAS 12Gb kèm Lanes và `show advanced-settings`) và `FW_RAW_<SN>.md`.
   - `S1H48-62001`: Xuất `FW_<SN>.txt` (8 lệnh chuẩn gồm `show frus detail`, `show frus secrets detail`, 24 SFF slots, Ports SAS 12Gb kèm Lanes và `show advanced-settings`) và `FW_RAW_<SN>.md`.
+  - `S1H54-62001` (`S1H54A`, `Chas S1H54`) & `S1H55-62001` (`S1H55A`, `Chas S1H55`): Xuất 1 tệp `<SN>.txt` (181 dòng, CRLF, không có CRLF cuối file) trong `<PN>_<SN>/` gồm tóm tắt FW 23 dòng + VPD 16/18/19/49×2/60/61/40/41/48×2 từ Step 06 & Step 07.
   - `S3T80-62001`: Xuất `FW_<SN>.txt` (7 lệnh chuẩn gồm `show fru secrets detail` / `Midplane Information`, 24 SFF slots, 32Gb ports) và `FW_RAW_<SN>.md`.
 - **Hỗ trợ Dell 5U 7PNTN & Chuẩn hóa IOM 9D57G**:
   - `7PNTN`: Trích xuất Fan Controller FW ở Step 07, Fan VPD 122–126 ở Step 06, chuẩn hóa VPD 260 dòng.
@@ -63,7 +64,7 @@ Khi khởi động, màn hình menu chính hiển thị 7 lựa chọn. Toàn b�
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────┐
-│  CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS) - v1.8.6  │
+│  CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS) - v1.8.7  │
 └─────────────────────────────────────────────────────────────────────┘
 
 Vui lòng chọn chế độ làm việc:
@@ -118,7 +119,7 @@ Vui lòng chọn chế độ làm việc:
 
 > **Quy tắc thư mục & tên tệp Type-A**:
 > - **Thư mục đơn vị**: `<PN>_<SN>/` (viết hoa PN đã chuẩn hóa ký tự an toàn; tự fallback `<SN>/` nếu không xác định được PN; không lồng kép nếu đường dẫn xuất đã kết thúc bằng `<PN>_<SN>` hoặc `<SN>`).
-> - **Nhóm 1 tệp `.txt`**: `<SN>.txt` (2U `NP0W0`/`J2PTD`, 2U12 `G1JNY`/`WTK5R`, 2U24 `TYNP0`/`W7DDK`, Fan 5U `11JVX`, IOM `RPC73`/`9D57G`/`6GHWJ`/`XR0PC`, PSU `DYJW5`/`0R4C4`).
+> - **Nhóm 1 tệp `.txt`**: `<SN>.txt` (2U `NP0W0`/`J2PTD`, 2U12 `G1JNY`/`WTK5R`, 2U24 `TYNP0`/`W7DDK`, Fan 5U `11JVX`, IOM `RPC73`/`9D57G`/`6GHWJ`/`XR0PC`, PSU `DYJW5`/`0R4C4`, HPE MSA 2U JBOD `S1H54-62001` / `S1H55-62001`).
 > - **Nhóm 2 tệp `.txt`**: `FW_<SN>.txt` và `VPD_<SN>.txt` (IO chuẩn `TD214`/`SAF...`, Chassis 5U `W47DG`/`7PNTN`/`F8JVR`).
 > - **Nhóm HPE MSA**: `FW_<SN>.txt` và `FW_RAW_<SN>.md` (`P61070-001`, `S1H41-62001`–`S1H48-62001`, `S3T80-62001`).
 > - **Nhóm Juno 4U (`FVB...`)**: 6 tệp `FW_<SN>.txt`, `VPD_<SN>.txt`, `GETVPD_<SN>.txt`, `VER_<SN>.txt`, `Restore_Default_<SN>.txt`, `Provisioning_State_<SN>.txt`.
@@ -136,6 +137,7 @@ Vui lòng chọn chế độ làm việc:
 - **Chassis HPE MSA (`S1H44-62001`)**: nhận diện theo PN trong metadata hoặc tên gói log (kèm SN 10 ký tự như `1VAD4ZB02F`, `2MXD43G04Z`). Sinh 2 tệp `FW_<SN>.txt` (định dạng MSA CLI theo Section 4 FAIR) và `FW_RAW_<SN>.md` (dữ liệu thô `key: value` + bảng Markdown 2 cột `Versions` và `PSU Versions`). Gồm đúng 8 lệnh (`# show firmware-bundles` đến `# show advanced-settings`), với `Product ID: MSA 2070 iSCSI`, controller `P61071-001`, Ports A & B chuẩn 10/25GbE iSCSI (`iqn.2015-11.com.hpe:storage.msa2070...`, kèm khối `Port Details` 11 trường cho từng cổng) và 24 Drive Slots SFF.
 - **Chassis HPE MSA (`S1H47-62001`)**: nhận diện theo PN trong metadata hoặc tên gói log (kèm SN 10 ký tự như `1VAD4ZB001`, `2MXD3DG0BN`). Sinh 2 tệp `FW_<SN>.txt` (định dạng MSA CLI theo Section 4 FAIR) và `FW_RAW_<SN>.md` (dữ liệu thô `key: value` + bảng Markdown 2 cột `Versions` và `PSU Versions`). Gồm đúng 8 lệnh tương tự `S1H48-62001` (`# show firmware-bundles` đến `# show advanced-settings`), với `Product ID: MSA 2070 SAS`, midplane `P62783-001`, controller `P61073-001`, Ports A & B chuẩn SAS 12Gb (`Topo(C)`, `Lanes Expected`, `Active Lanes`, `Disabled Lanes`, không có `Speed(C)`/SFP) và 12 Drive Slots LFF (`MSA2070-ENCL-LFF`/`2U12-12Gv3`).
 - **Chassis HPE MSA (`S1H48-62001`)**: nhận diện theo PN trong metadata hoặc tên gói log (kèm SN 10 ký tự như `1VAD4ZB02C`, `2MXD3DG0BS`). Sinh 2 tệp `FW_<SN>.txt` (định dạng MSA CLI theo Section 4 FAIR) và `FW_RAW_<SN>.md` (dữ liệu thô `key: value` + bảng Markdown 2 cột `Versions` và `PSU Versions`). Gồm đúng 8 lệnh tương tự `S1H42-62001` (`# show firmware-bundles` đến `# show advanced-settings`), với `Product ID: MSA 2070 SAS`, controller `P61073-001`, Ports A & B chuẩn SAS 12Gb (`Topo(C)`, `Lanes Expected`, `Active Lanes`, `Disabled Lanes`, không có `Speed(C)`/SFP) và 24 Drive Slots SFF.
+- **Chassis HPE MSA JBOD (`S1H54-62001` / `S1H54A` & `S1H55-62001` / `S1H55A`)**: nhận diện theo PN `S1H54-62001`/`S1H54A` (LFF) hoặc `S1H55-62001`/`S1H55A` (SFF) trong tên gói log, metadata hoặc Step 07 PCD (`Initializing PCD Object`, ưu tiên trước `PSU` để tránh nhận nhầm vì có `PSMI`/`PCM 1`). Sinh 1 tệp `<SN>.txt` (181 dòng, CRLF, không có CRLF cuối file) trong `<PN>_<SN>/` khớp Section 4 Mini FAIR trang 2–4: tóm tắt 23 dòng FW/VPD/PCM cuối cùng ở Step 07 (`Canister firmware`..`Battery 2 firmware`), `VPD 16` (`AFTER` + `BEFORE` diff `0000..00b0`) từ Step 06, `VPD 18` & `VPD 19` (`0000..00a0` + `0300..0370`), 2 khối `VPD 49` (`0000..00a0` + `0360..0370`), `VPD 60` & `VPD 61` (`0000..00a0` + `0360..0380`) từ Step 07, cùng `VPD 40`, `VPD 41` (`0000..0060` cột trái Step 06) và 2 khối `VPD 48` (`0000..0050` cột trái Step 06). Đối chiếu chéo `customer_sn`/`tla_sn` trước khi ghi.
 - **Chassis HPE MSA (`S3T80-62001`)**: nhận diện theo PN trong metadata hoặc tên gói log (kèm SN 10 ký tự như `1VAD4ZB02Z`, `ACVD23W00X`). Sinh 2 tệp `FW_<SN>.txt` (định dạng MSA CLI theo Section 4 FAIR) và `FW_RAW_<SN>.md` (dữ liệu thô `key: value` + bảng Markdown 2 cột `Versions` và `PSU Versions`). Gồm đúng 7 lệnh: `# show firmware-bundles`, `# show system`, `# show license`, `# show fru detail`, `# show fru secrets detail` (`Midplane Information`), `# show configuration` (đầy đủ 2 controller A & B, bảng `Versions` và `PSU Versions` 2 cột không dính nhau, Ports A & B kèm `Speed(A)`/`Speed(C)`, 24 Drive Slots SFF, `MSA2070-ENCL-SFF`/`2U24-12Gv3`) từ `test_mfg_restore_default_setting`, và `# show certificates` sau reset cuối cùng (cả 2 controller A & B) từ `test_restore_defaults_factory_remove_certs`.
 - **Chassis 2U12 Dell (`G1JNY` / `WTK5R`, mã `SGF...`)**: nhận diện theo PN `G1JNY`/`WTK5R` (hỗ trợ tiền tố `0`/`DH-`) trong tên gói log, metadata hoặc PCD `Initializing PCD Object` ở Step 07 (`vpd_validation`). Sinh tệp `<SN>.txt` (129 dòng với CRLF ở cuối file theo mẫu chuẩn): 3 dòng `|0250|Midplane` gần nhất trước VPD 18, khối `VPD 18 (1) - Midplane Customer A` (`|0608|`, `|0609|`, `0000:`–`00d0:`), dòng trống, `0340:`–`03a0:`, dòng trống, và bảng `Checking chassis customer VPD (ID = 18)` (mã `|3898|`/`|4004|`/`|4021|` giữ các dòng `|1529|Converted ...`) đến hết đường kẻ sau `fru_description` + đối chiếu chéo `serial_number`. Thiếu offset hoặc sai SN sẽ báo lỗi trước khi ghi tệp.
 - **Chassis 2U24 Dell (`TYNP0` / `W7DDK`, mã `SGF...`)**: nhận diện theo PN `TYNP0`/`W7DDK` (hỗ trợ tiền tố `0`/`DH-`) trong tên gói log, metadata hoặc PCD `Initializing PCD Object` ở Step 07 (`vpd_validation`). Sinh tệp `<SN>.txt` (126 dòng, không có CRLF ở cuối file): 3 dòng `|0250|Midplane` gần nhất trước VPD 18, khối `VPD 18 (1) - Midplane Customer A` (`|0608|`, `|0609|`, `0000:`–`00e0:`), dòng trống, `0360:`–`0390:`, dòng trống, và bảng `Checking chassis customer VPD (ID = 18)` (`|3898|`/`|1529|`/`|4004|`/`|4021|`, loại trừ VPD 19) đến hết đường kẻ sau `fru_description` + đối chiếu chéo `serial_number`.

@@ -2,9 +2,9 @@
 CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG MFG (IO, CHASSIS & PSU UNITS)
 ================================================================================
 Tên dự án      : JA_MFG_Log_Extractor
-Tên ứng dụng   : Manufacturing Log Extractor (IO, IOM RPC73/9D57G/6GHWJ/XR0PC, Chassis 2U/2U12/2U24/4U/5U, Fan 5U, PSU 2U/5U & HPE MSA 2070)
-Phiên bản      : 1.8.6
-Ngày phát hành : 2026-12-16
+Tên ứng dụng   : Manufacturing Log Extractor (IO, IOM RPC73/9D57G/6GHWJ/XR0PC, Chassis 2U/2U12/2U24/4U/5U, Fan 5U, PSU 2U/5U & HPE MSA 2070 / JBOD)
+Phiên bản      : 1.8.7
+Ngày phát hành : 2026-12-18
 Bản quyền      : (C) 2026 JA-Tech System / Foxconn CESBG Vietnam
 
 MÔ TẢ HỆ THỐNG:
@@ -13,26 +13,26 @@ kiểm thử từ hệ sinh thái log kiểm thử CTP / Avocado thô cho các d
 Seagate & đối tác Enterprise (IO Controller 2U, IOM RPC73/9D57G/6GHWJ/XR0PC, Chassis 2U EBOD,
 Chassis 2U12 G1JNY/WTK5R, Chassis 2U24 TYNP0/W7DDK, Chassis 4U Juno/Oracle, Chassis 5U Dell
 W47DG/7PNTN/F8JVR, Fan 5U 11JVX, PSU 2U DYJW5 & PSU 5U 0R4C4, cùng toàn bộ hệ sinh thái
-HPE MSA 2070: P61070-001, S1H41-62001, S1H42-62001, S1H44-62001, S1H47-62001, S1H48-62001, S3T80-62001).
+HPE MSA 2070 / JBOD: P61070-001, S1H41-62001, S1H42-62001, S1H44-62001, S1H47-62001,
+S1H48-62001, S1H54-62001, S1H55-62001, S3T80-62001).
 
-TÍNH NỔI BẬT (v1.8.6):
-1. Hỗ trợ Dell Chassis 2U24 (`TYNP0` / `W7DDK`) (`module/extract_chassis_2u12.py`):
-   - Tái sử dụng bộ phân tích VPD 18 dùng chung, xuất báo cáo `<SN>.txt` (126 dòng, CRLF,
-     không có dòng trống cuối file) từ Step 07 `vpd_validation` kèm đối chiếu chéo `serial_number`.
-2. Chuẩn hóa Tên Thư mục `<PN>_<SN>` & Quy tắc Tên Tệp Báo cáo Type-A:
-   - Thư mục đầu ra chuẩn hóa theo dạng `<App_Dir>/reports/<PN>_<Target_SN>/` (fallback
-     `<Target_SN>/` nếu thiếu PN, tránh lồng ghép khi đường dẫn đã có sẵn `<PN>_<SN>`).
-   - Chuẩn hóa tên tệp Type-A đồng bộ toàn hệ thống:
-     * Nhóm 1 tệp `.txt` -> `<SN>.txt` (2U, 2U12, 2U24, Fan 5U, IOM RPC73/9D57G/6GHWJ/XR0PC, PSU)
-     * Nhóm 2 tệp `.txt` -> `FW_<SN>.txt`, `VPD_<SN>.txt` (IO chuẩn, Chassis 5U)
-     * Nhóm HPE MSA -> `FW_<SN>.txt`, `FW_RAW_<SN>.md`
-     * Nhóm Juno 4U -> `FW_<SN>.txt`, `VPD_<SN>.txt`, `GETVPD_<SN>.txt`, `VER_<SN>.txt`,
-       `Restore_Default_<SN>.txt`, `Provisioning_State_<SN>.txt`
-   - `compare_with_golden_sample()` hỗ trợ đối soát trực tiếp Type-A và tự động ánh xạ ngược
-     với các thư mục Golden Sample đặt tên theo chuẩn cũ (`FW.txt`, `VPD.txt`, `FW_VPD.txt`...).
-3. Mở rộng Bộ Kiểm Thử Tự Động Toàn Diện (104/104 Unit Tests Pass):
-   - Bổ sung `tests/test_chassis_2u24_tynp0.py` (4 tests) và `tests/test_naming_conventions.py`
-     (4 tests), nâng tổng số lên 104 tests kiểm chứng 100% byte-for-byte SHA256.
+TÍNH NỔI BẬT (v1.8.7):
+1. Hỗ trợ HPE MSA 2U 12d LFF & SFF Drive Enclosure (`S1H54-62001` & `S1H55-62001`):
+   - Tạo module chuyên biệt `module/extract_s1h54.py` (`Chas S1H54` & `Chas S1H55`), đấu nối
+     ưu tiên trước `is_psu` / `is_chassis_2u` để tránh nhận nhầm gói log JBOD CTO sang nhánh PSU.
+   - Xuất 1 tệp `<SN>.txt` (181 dòng, CRLF, không có CRLF cuối file) vào `<PN>_<SN>/` đúng
+     thứ tự 12 khối Section 4 Mini FAIR trang 2–4: tóm tắt FW 23 dòng từ Step 07 (`Canister
+     firmware`..`Battery 2 firmware`), `VPD 16` (`AFTER` + `BEFORE` diff `0000..00b0`) từ Step 06,
+     `VPD 18` & `VPD 19` (`0000..00a0` + `0300..0370`), 2× `VPD 49` (`0000..00a0` + `0360..0370`),
+     `VPD 60` & `VPD 61` (`0000..00a0` + `0360..0380`) từ Step 07, cùng `VPD 40`, `VPD 41`
+     (`0000..0060`) và 2× `VPD 48` (`0000..0050`) cắt cột trái từ Step 06, đối chiếu chéo
+     `customer_sn`/`tla_sn` trước khi ghi.
+2. Mở rộng Bộ Kiểm Thử Tự Động Toàn Diện (110/110 Unit Tests Pass):
+   - Bổ sung `tests/test_s1h54_reports.py` (6 unit tests kiểm chứng cả `S1H54-62001` và
+     `S1H55-62001`), nâng tổng số lên 110 tests kiểm chứng 100% byte-for-byte SHA256.
+3. Kiến trúc Module hóa Tinh gọn 18 Submodules (`module/`) & Chuẩn hóa Type-A:
+   - Lưu báo cáo tập trung tại `<App_Dir>/reports/<PN>_<Target_SN>/` với quy chuẩn tên tệp
+     Type-A đồng bộ và `compare_with_golden_sample()` hỗ trợ ánh xạ ngược Golden Sample cũ.
 4. Kế thừa Trọn vẹn Phân hệ Kết nối Từ xa & Phân tích Thông minh:
    - Kết nối trực tiếp hoặc qua Indirect Bridge `172.21.168.241` -> `172.19.*.*`.
    - Selective Fast Fetch (1–3 giây), phân tích Cycle Time (`Cycle_Time_Summary.csv`),

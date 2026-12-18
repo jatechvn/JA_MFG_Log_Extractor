@@ -7,6 +7,23 @@ và tuân thủ chuẩn [Semantic Versioning](https://semver.org/lang/vi/).
 
 ---
 
+## [v1.8.7] - 2026-12-18
+
+### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)
+- **Hỗ trợ HPE MSA 2U 12d Drive Enclosure (`S1H54-62001` & `S1H55-62001`)**:
+  - Thêm module [module/extract_s1h54.py](module/extract_s1h54.py) (`check_is_s1h54()`, `check_is_s1h55()`, `detect_s1h54_family_pn()`, `extract_s1h54_logs()`, `extract_s1h55_logs()`) và đấu nối ưu tiên trước `is_psu` / `is_chassis_2u` trên [module/extraction_workflows.py](module/extraction_workflows.py), [module/reporting.py](module/reporting.py), [module/cli_ui.py](module/cli_ui.py) và [extract_mfg_logs.py](extract_mfg_logs.py).
+  - Xuất 1 tệp `<SN>.txt` (181 dòng, CRLF, không có CRLF cuối file) vào `<PN>_<SN>/` đúng thứ tự 12 khối Section 4 Mini FAIR: tóm tắt FW 23 dòng từ Step 07 (`Canister firmware`..`Battery 2 firmware`), `VPD 16` (`AFTER` + `BEFORE` diff `0000..00b0`) từ Step 06, `VPD 18` & `VPD 19` (`0000..00a0` + `0300..0370`), 2× `VPD 49` (`0000..00a0` + `0360..0370`), `VPD 60` & `VPD 61` (`0000..00a0` + `0360..0380`) từ Step 07, cùng `VPD 40`, `VPD 41` (`0000..0060`) và 2× `VPD 48` (`0000..0050`) cắt cột trái từ Step 06, đối chiếu chéo `customer_sn`/`tla_sn` trước khi ghi.
+
+### 🧪 Kiểm thử Tự động & Chất lượng (Testing & Quality)
+- **Mở rộng Bộ Kiểm Thử (110 Unit Tests Pass)**:
+  - Bổ sung [tests/test_s1h54_reports.py](tests/test_s1h54_reports.py) (6 tests cho `S1H54-62001` và `S1H55-62001`).
+  - Toàn bộ 110 unit tests đều vượt qua (100% byte-for-byte SHA256 verified) đối chiếu mẫu chuẩn và các ca hồi quy.
+
+### 📦 Phát hành
+- Đồng bộ phiên bản `v1.8.7` trên toàn bộ mã nguồn, launcher, tài liệu hướng dẫn và bản đóng gói phát hành `dist/`.
+
+---
+
 ## [v1.8.6] - 2026-12-16
 
 ### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)
