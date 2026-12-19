@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import config as m_config
 from .log_io import get_script_dir
+from .mes_client import MesSessionManager
 from .web_auth import (
     ADMIN_COOKIE_NAME,
     SESSION_TTL_SEC,
@@ -24,6 +25,14 @@ from .web_auth import (
     detect_lan_ipv4_addresses,
     extract_session_token,
     is_loopback_ip,
+)
+from .web_handlers_mes import (
+    handle_mes_browser_sync,
+    handle_mes_captcha,
+    handle_mes_login,
+    handle_mes_logout,
+    handle_mes_resolve,
+    handle_mes_status,
 )
 from .web_handlers_reports import (
     handle_list_reports,
@@ -75,10 +84,12 @@ class JAWebHTTPServer(ThreadingHTTPServer):
         public_lan: bool = False,
         strict_lan_mode: Optional[bool] = None,
         app_version: str = "1.8.8",
+        mes_session_path: Optional[Path] = None,
     ):
         super().__init__(server_address, RequestHandlerClass)
         self.job_manager = JobManager()
         self.auth = AdminSessionManager()
+        self.mes = MesSessionManager(session_path=mes_session_path)
         self.static_dir = static_dir.resolve()
         self.lan_mode = bool(lan_mode)
         self.strict_lan_mode = bool(lan_mode) if strict_lan_mode is None else bool(strict_lan_mode)
@@ -121,6 +132,13 @@ class _JAWebRequestHandler(BaseHTTPRequestHandler):
         if sess is None:
             raise UnauthorizedError("Cần đăng nhập Admin để xem hoặc sửa cấu hình.")
         return sess
+
+    def _can_manage_mes(self) -> bool:
+        return (not self._effective_lan_mode()) or (self._current_admin() is not None)
+
+    def _require_mes_manager(self) -> None:
+        if not self._can_manage_mes():
+            raise UnauthorizedError("Chỉ máy chủ (Localhost) hoặc Admin mới được đăng nhập/đổi tài khoản MES.")
 
     def _send_json(
         self,
@@ -304,6 +322,14 @@ class _JAWebRequestHandler(BaseHTTPRequestHandler):
                         "username": sess["username"] if sess is not None else "",
                     },
                 )
+            elif path == "/api/mes/status":
+                self._send_json(
+                    200,
+                    handle_mes_status(self.srv.mes, qs, can_manage=self._can_manage_mes()),
+                )
+            elif path == "/api/mes/captcha":
+                self._require_mes_manager()
+                self._send_json(200, handle_mes_captcha(self.srv.mes))
             elif path == "/api/system/stations":
                 self._send_json(200, handle_stations())
             elif path == "/api/system/catalog":
@@ -368,6 +394,18 @@ class _JAWebRequestHandler(BaseHTTPRequestHandler):
                     {"ok": True, "authenticated": False, "role": "viewer", "username": ""},
                     extra_headers=[("Set-Cookie", cookie_val)],
                 )
+            elif path == "/api/mes/login":
+                self._require_mes_manager()
+                res = handle_mes_login(self.srv.mes, body)
+                self._send_json(200 if res.get("ok") else HTTPStatus.UNAUTHORIZED, res)
+            elif path == "/api/mes/logout":
+                self._require_mes_manager()
+                self._send_json(200, handle_mes_logout(self.srv.mes, body))
+            elif path == "/api/mes/browser-sync":
+                self._require_mes_manager()
+                self._send_json(200, handle_mes_browser_sync(self.srv.mes, body))
+            elif path == "/api/mes/resolve":
+                self._send_json(200, handle_mes_resolve(self.srv.mes, body))
             elif path == "/api/system/pick-path":
                 self._send_json(200, handle_pick_path(body, eff_lan))
             elif path == "/api/reports/open-explorer":
@@ -385,7 +423,7 @@ class _JAWebRequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/remote/search":
                 self._send_json(200, handle_remote_search(body))
             elif path == "/api/remote/batch-search":
-                self._send_json(202, handle_remote_batch_search(body, self.srv.job_manager))
+                self._send_json(202, handle_remote_batch_search(body, self.srv.job_manager, mes_manager=self.srv.mes))
             elif path == "/api/remote/extract":
                 self._send_json(202, handle_remote_extract(body, self.srv.job_manager))
             elif path == "/api/fleet/scan":
@@ -437,6 +475,7 @@ def create_web_server(
     lan_mode: bool = False,
     public_lan: bool = False,
     app_version: str = "1.8.8",
+    mes_session_path: Optional[Path] = None,
 ) -> JAWebHTTPServer:
     resolved_static = static_dir or (Path(get_script_dir()) / "web" / "dist")
     return JAWebHTTPServer(
@@ -447,6 +486,7 @@ def create_web_server(
         public_lan=(public_lan or lan_mode),
         strict_lan_mode=lan_mode,
         app_version=app_version,
+        mes_session_path=mes_session_path,
     )
 
 

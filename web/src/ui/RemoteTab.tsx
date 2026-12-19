@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import {
   api,
   ExtractResultDTO,
+  MesStatus,
   RemoteBatchSearchResponse,
   RemoteLogEntryDTO,
   RemoteTargetRow,
@@ -11,27 +12,31 @@ import {
 import { Lang, t } from '../i18n/translations';
 import { applyStationPick, previewIpList, previewSnList } from '../utils/rangeParser';
 import { StationMapGrid, StationPickMode } from './StationMapGrid';
-import { Clipboard, Download, Minus, Play, Plus, Search } from './Icons';
+import { Clipboard, Cloud, Download, Minus, Play, Plus, Search } from './Icons';
 
 interface RemoteTabProps {
   lang: Lang;
   lanMode: boolean;
+  mesStatus: MesStatus | null;
   stations: StationsPayload | null;
   rows: RemoteTargetRow[];
   activeRowId: string;
   onChangeRows: (rows: RemoteTargetRow[]) => void;
   onChangeActiveRowId: (id: string) => void;
+  onOpenMes: () => void;
   onOpenReportFolder: (folderName: string) => void;
 }
 
 export function RemoteTab({
   lang,
   lanMode,
+  mesStatus,
   stations,
   rows,
   activeRowId,
   onChangeRows,
   onChangeActiveRowId,
+  onOpenMes,
   onOpenReportFolder,
 }: RemoteTabProps) {
   const nextIdRef = useRef(2);
@@ -44,6 +49,7 @@ export function RemoteTab({
   const [batchRes, setBatchRes] = useState<RemoteBatchSearchResponse | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [mesLookingUp, setMesLookingUp] = useState(false);
 
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobPhase, setJobPhase] = useState<'search' | 'extract' | null>(null);
@@ -144,6 +150,74 @@ export function RemoteTab({
     }
   };
 
+  const handleMesLookup = async () => {
+    const pendingRows = rows.filter((r) => r.sn.trim() && !r.ip.trim());
+    const targetRows = pendingRows.length > 0 ? pendingRows : rows.filter((r) => r.sn.trim());
+    if (targetRows.length === 0) {
+      setError('Vui lòng nhập ít nhất 1 Serial Number để tra IP trên MES.');
+      return;
+    }
+    setError(null);
+    setMesLookingUp(true);
+    try {
+      const nextRows: RemoteTargetRow[] = [];
+      const errMsgs: string[] = [];
+      const targetIds = new Set(targetRows.map((r) => r.id));
+
+      for (const row of rows) {
+        if (!targetIds.has(row.id)) {
+          nextRows.push(row);
+          continue;
+        }
+        const res = await api.mesResolve({
+          sns: row.sn.trim(),
+          stages: stagePreset === 'all' ? 'all' : undefined,
+          status_filter: statusFilter === 'all' ? 'all' : statusFilter,
+          all_logs: stagePreset === 'all' && statusFilter === 'all',
+          diagnose,
+        });
+        const byIp = new Map<string, string[]>();
+        const failedSns: string[] = [];
+        for (const item of res.items) {
+          if (item.ok && item.ip) {
+            const list = byIp.get(item.ip) || [];
+            list.push(item.sn);
+            byIp.set(item.ip, list);
+          } else {
+            failedSns.push(item.sn);
+            errMsgs.push(`${item.sn}: ${item.error || 'Không tìm thấy IP'}`);
+          }
+        }
+        if (byIp.size === 0) {
+          nextRows.push(row);
+        } else {
+          let first = true;
+          for (const [ip, snList] of byIp.entries()) {
+            nextRows.push({
+              id: first ? row.id : `row-${Date.now()}-${nextIdRef.current++}`,
+              ip,
+              sn: snList.join(', '),
+            });
+            first = false;
+          }
+          if (failedSns.length > 0) {
+            nextRows.push({
+              id: `row-${Date.now()}-${nextIdRef.current++}`,
+              ip: '',
+              sn: failedSns.join(', '),
+            });
+          }
+        }
+      }
+      onChangeRows(nextRows);
+      if (errMsgs.length > 0) setError(`MES: ${errMsgs.join(' | ')}`);
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setMesLookingUp(false);
+    }
+  };
+
   const handleSearch = async () => {
     setError(null);
     setResults([]);
@@ -170,7 +244,12 @@ export function RemoteTab({
           if (ev.type === 'progress') {
             const total = ev.data.total || 1;
             const scanned = ev.data.scanned || 0;
-            setJobPct(Math.max(10, Math.round((scanned / total) * 100)));
+            const phase = ev.data.phase;
+            const pct =
+              phase === 'mes_resolve'
+                ? Math.max(8, Math.round((scanned / total) * 40))
+                : Math.max(40, Math.round(40 + (scanned / total) * 60));
+            setJobPct(pct);
             setJobMsg(ev.data.message || `Scanning ${scanned}/${total}...`);
           } else if (ev.type === 'done') {
             setJobId(null);
@@ -363,16 +442,38 @@ export function RemoteTab({
                       value={row.ip}
                       onFocus={() => onChangeActiveRowId(row.id)}
                       onChange={(e) => updateRow(row.id, { ip: e.target.value })}
-                      placeholder={t(lang, 'ipRangePlaceholder')}
+                      placeholder={
+                        mesStatus?.logged_in
+                          ? t(lang, 'mesAutoIpPlaceholder')
+                          : t(lang, 'ipRangePlaceholder')
+                      }
                       onKeyDown={(e) => e.key === 'Enter' && void handleSearch()}
                     />
-                    {row.ip.trim() && (
+                    {row.ip.trim() ? (
                       <div className={`target-preview-line ${rp?.ipPrev.error ? 'err' : ''}`}>
                         {rp?.ipPrev.error
                           ? rp.ipPrev.error
                           : `${rp?.ipPrev.ips.length || 0} IP: ${(rp?.ipPrev.ips || []).map((ip) => `.${ip.split('.').pop()}`).slice(0, 8).join(', ')}${(rp?.ipPrev.ips.length || 0) > 8 ? ' ...' : ''}`}
                       </div>
-                    )}
+                    ) : row.sn.trim() ? (
+                      mesStatus?.logged_in ? (
+                        <div className="target-preview-line" style={{ color: 'var(--ok-fg, #059669)' }}>
+                          {t(lang, 'mesAutoIpHint')}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="target-preview-line"
+                          style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', textAlign: 'left' }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenMes();
+                          }}
+                        >
+                          {t(lang, 'mesNeedLoginHint')}
+                        </button>
+                      )
+                    ) : null}
                   </div>
 
                   <div className="target-field-wrap">
@@ -460,6 +561,17 @@ export function RemoteTab({
               </label>
             </div>
             <div className="row">
+              {mesStatus?.logged_in && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void handleMesLookup()}
+                  disabled={Boolean(jobId) || mesLookingUp}
+                >
+                  <Cloud size={14} />
+                  <span>{mesLookingUp ? '...' : t(lang, 'mesLookupBtn')}</span>
+                </button>
+              )}
               {!lanMode && (
                 <button type="button" className="btn btn-sm" onClick={() => void handlePasteClipboard()}>
                   <Clipboard size={14} />
@@ -470,7 +582,7 @@ export function RemoteTab({
                 type="button"
                 className="btn btn-primary"
                 onClick={() => void handleSearch()}
-                disabled={Boolean(jobId)}
+                disabled={Boolean(jobId) || mesLookingUp}
               >
                 <Search size={14} />
                 <span>{jobPhase === 'search' ? '...' : t(lang, 'search')}</span>
@@ -537,6 +649,17 @@ export function RemoteTab({
               </div>
             </div>
 
+            {batchRes.mes_errors && batchRes.mes_errors.length > 0 && (
+              <div className="alert alert-err" style={{ margin: 0, flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                <strong>MES không tìm thấy IP ({batchRes.mes_errors.length} SN):</strong>
+                {batchRes.mes_errors.map((me, i) => (
+                  <span key={`${me.sn}-${i}`} className="mono" style={{ fontSize: '0.76rem' }}>
+                    {me.sn}: {me.error}
+                  </span>
+                ))}
+              </div>
+            )}
+
             {batchRes.hosts.map((blk) => (
               <div key={blk.host} className="sub-card stack" style={{ gap: 8 }}>
                 <div className="row-between">
@@ -562,11 +685,23 @@ export function RemoteTab({
                 ) : (
                   blk.items.map((item) => {
                     const list = showHidden ? item.all_time_entries : item.entries;
+                    const mesInfo = blk.mes_info?.[item.sn];
                     return (
                       <div key={`${blk.host}-${item.sn}`} className="stack" style={{ gap: 5 }}>
                         <div className="row-between">
-                          <div className="row">
+                          <div className="row" style={{ flexWrap: 'wrap' }}>
                             <strong className="mono" style={{ fontSize: '0.84rem' }}>{item.sn}</strong>
+                            {mesInfo && mesInfo.test_host && (
+                              <span
+                                className="pill pill-info mono"
+                                style={{ fontSize: '0.71rem' }}
+                                title={`${mesInfo.test_end_date || ''}${mesInfo.fallback_note ? ` — ${mesInfo.fallback_note}` : ''}`}
+                              >
+                                MES: {mesInfo.test_host}
+                                {mesInfo.process_code ? ` • ${mesInfo.process_code}` : ''}
+                                {mesInfo.test_result ? ` • ${mesInfo.test_result}` : ''}
+                              </span>
+                            )}
                             <span className="muted mono" style={{ fontSize: '0.75rem' }}>{item.found_in_path}</span>
                           </div>
                           {item.used_fallback && <span className="pill pill-warn">{item.fallback_reason}</span>}

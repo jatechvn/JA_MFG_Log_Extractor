@@ -37,7 +37,7 @@ if not errorlevel 1 exit /b 0
 :launch
 cd /d "%~dp0"
 chcp 65001 >nul
-title JA_MFG_Log_Extractor v1.9.0 - Web UI ^& Headless CLI
+title JA_MFG_Log_Extractor v1.9.1 - Web UI ^& Headless CLI
 set "PYTHONNOUSERSITE=1"
 set "PYTHONPATH="
 

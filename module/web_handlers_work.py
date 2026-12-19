@@ -4,7 +4,7 @@
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from . import batch_workflow as m_batch
 from . import config as m_config
@@ -17,6 +17,7 @@ from .bridge import BridgeSessionPool, build_bridge_settings, should_use_bridge
 from .ip_utils import expand_ip, expand_ip_list, get_station_line_info
 from .log_finder import RemoteLogEntry, parse_sn_list
 from .log_io import get_default_downloads_dir, get_default_reports_dir
+from .mes_client import MesSessionManager
 from .reporting import compare_with_golden_sample_structured, export_cycle_time_summary_csv
 from .smart_actions import RecentHistoryManager, export_retry_csv
 from .web_jobs import JobManager
@@ -324,12 +325,17 @@ def handle_remote_search(body: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def handle_remote_batch_search(body: Dict[str, Any], jobs: JobManager) -> Dict[str, Any]:
+def handle_remote_batch_search(
+    body: Dict[str, Any],
+    jobs: JobManager,
+    mes_manager: Optional[MesSessionManager] = None,
+) -> Dict[str, Any]:
     raw_targets = body.get("targets")
     if not isinstance(raw_targets, list) or not raw_targets:
         raw_targets = [{"row_id": "row-1", "ip": body.get("ip", ""), "sn": body.get("sn", "")}]
 
     host_plan: Dict[str, Dict[str, List[str]]] = {}
+    mes_pending_rows: List[Dict[str, Any]] = []
     for idx, row in enumerate(raw_targets, start=1):
         if not isinstance(row, dict):
             continue
@@ -338,14 +344,15 @@ def handle_remote_batch_search(body: Dict[str, Any], jobs: JobManager) -> Dict[s
         raw_sn = str(row.get("sn", "") or "").strip()
         if not raw_ip and not raw_sn:
             continue
-        if not raw_ip:
-            raise ValueError(f"Hàng #{idx}: vui lòng nhập IP trạm test.")
         if not raw_sn:
             raise ValueError(f"Hàng #{idx}: vui lòng nhập Serial Number (SN).")
-        ips = expand_ip_list(raw_ip, ip_prefix=m_config.DEFAULT_IP_PREFIX)
         sns = parse_sn_list(raw_sn)
         if not sns:
             raise ValueError(f"Hàng #{idx}: không có Serial Number hợp lệ.")
+        if not raw_ip:
+            mes_pending_rows.append({"row_id": row_id, "sns": sns})
+            continue
+        ips = expand_ip_list(raw_ip, ip_prefix=m_config.DEFAULT_IP_PREFIX)
         for host in ips:
             bucket = host_plan.setdefault(host, {"sns": [], "row_ids": []})
             if row_id not in bucket["row_ids"]:
@@ -354,10 +361,13 @@ def handle_remote_batch_search(body: Dict[str, Any], jobs: JobManager) -> Dict[s
                 if sn_tok not in bucket["sns"]:
                     bucket["sns"].append(sn_tok)
 
-    if not host_plan:
+    if not host_plan and not mes_pending_rows:
         raise ValueError("Vui lòng nhập ít nhất 1 cặp IP và Serial Number.")
 
-    host_list = list(host_plan.keys())
+    if mes_pending_rows:
+        if mes_manager is None or not mes_manager.ensure_authenticated():
+            raise ValueError("Hàng trống IP cần đăng nhập MES trước (hoặc nhập trực tiếp IP trạm test).")
+
     port = int(body.get("ssh_port") or m_config.DEFAULT_SSH_PORT)
     bridge_settings = _make_bridge_from_body(body)
     eff_stages, eff_status, eff_fallback = m_remote_wf.resolve_remote_filter_config(
@@ -369,6 +379,75 @@ def handle_remote_batch_search(body: Dict[str, Any], jobs: JobManager) -> Dict[s
     )
 
     def _run(emit, cancel_event):
+        mes_info_by_host: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        mes_errors: List[Dict[str, Any]] = []
+
+        if mes_pending_rows and mes_manager is not None:
+            sn_to_row_ids: Dict[str, List[str]] = {}
+            unique_pending_sns: List[str] = []
+            for p_row in mes_pending_rows:
+                rid = p_row["row_id"]
+                for sn_tok in p_row["sns"]:
+                    if sn_tok not in sn_to_row_ids:
+                        sn_to_row_ids[sn_tok] = []
+                        unique_pending_sns.append(sn_tok)
+                    if rid not in sn_to_row_ids[sn_tok]:
+                        sn_to_row_ids[sn_tok].append(rid)
+
+            def _on_mes_progress(done: int, total: int, item: Dict[str, Any]) -> None:
+                sn_lbl = item.get("sn") or ""
+                ip_lbl = item.get("ip") or "N/A"
+                emit("progress", {
+                    "phase": "mes_resolve",
+                    "scanned": done,
+                    "total": total,
+                    "sn": sn_lbl,
+                    "ip": item.get("ip") or "",
+                    "message": f"Đang tra MES {done}/{total}: {sn_lbl} → {ip_lbl}",
+                })
+
+            resolved_items = mes_manager.resolve_sn_batch(
+                unique_pending_sns,
+                prefer_status=eff_status or "pass",
+                prefer_stages=list(eff_stages) if eff_stages else None,
+                ip_prefix=m_config.DEFAULT_IP_PREFIX,
+                on_progress=_on_mes_progress,
+                cancel_event=cancel_event,
+            )
+            for item in resolved_items:
+                sn_tok = str(item.get("sn") or "").strip()
+                rids = sn_to_row_ids.get(sn_tok, [])
+                if item.get("ok") and item.get("ip"):
+                    resolved_ip = str(item["ip"]).strip()
+                    bucket = host_plan.setdefault(resolved_ip, {"sns": [], "row_ids": []})
+                    for rid in rids:
+                        if rid not in bucket["row_ids"]:
+                            bucket["row_ids"].append(rid)
+                    if sn_tok not in bucket["sns"]:
+                        bucket["sns"].append(sn_tok)
+                    mes_info_by_host.setdefault(resolved_ip, {})[sn_tok] = item
+                else:
+                    mes_errors.append({
+                        "sn": sn_tok,
+                        "row_ids": rids,
+                        "error": str(item.get("error") or "Không tìm thấy Test Host / IP trên MES."),
+                        "test_host": str(item.get("test_host") or ""),
+                        "process_code": str(item.get("process_code") or ""),
+                        "test_result": str(item.get("test_result") or ""),
+                    })
+
+        host_list = list(host_plan.keys())
+        if not host_list:
+            return {
+                "total_hosts": 0,
+                "ok_hosts": 0,
+                "failed_hosts": 0,
+                "applied_stages": list(eff_stages) if eff_stages else [],
+                "applied_status": eff_status or "ALL",
+                "hosts": [],
+                "mes_errors": mes_errors,
+            }
+
         use_bridge = m_fleet_engine._resolve_fleet_bridge_mode(host_list, port, bridge_settings)
         pool = BridgeSessionPool(bridge_settings) if (use_bridge and bridge_settings is not None) else None
         results_by_host: Dict[str, Dict[str, Any]] = {}
@@ -378,11 +457,12 @@ def handle_remote_batch_search(body: Dict[str, Any], jobs: JobManager) -> Dict[s
         def _search_one(host: str) -> Dict[str, Any]:
             plan = host_plan[host]
             station_info = get_station_line_info(host, ip_prefix=m_config.DEFAULT_IP_PREFIX)
+            mes_info = mes_info_by_host.get(host, {})
             if cancel_event.is_set():
                 return {
                     "host": host, "port": port, "row_ids": plan["row_ids"],
                     "remote_os": "-", "used_bridge": use_bridge, "station": station_info,
-                    "error": "Đã hủy tìm kiếm.", "items": [],
+                    "mes_info": mes_info, "error": "Đã hủy tìm kiếm.", "items": [],
                 }
             svc = m_remote_fetcher.SshLogService(
                 host=host,
@@ -405,15 +485,15 @@ def handle_remote_batch_search(body: Dict[str, Any], jobs: JobManager) -> Dict[s
                 return {
                     "host": host, "port": port, "row_ids": plan["row_ids"],
                     "remote_os": svc.remote_os, "used_bridge": use_bridge,
-                    "station": station_info, "error": "",
+                    "station": station_info, "mes_info": mes_info, "error": "",
                     "items": _serialize_search_items(search_res),
                 }
             except Exception as exc:
                 return {
                     "host": host, "port": port, "row_ids": plan["row_ids"],
                     "remote_os": "-", "used_bridge": use_bridge,
-                    "station": station_info, "error": str(exc) or type(exc).__name__,
-                    "items": [],
+                    "station": station_info, "mes_info": mes_info,
+                    "error": str(exc) or type(exc).__name__, "items": [],
                 }
             finally:
                 try:
@@ -456,9 +536,14 @@ def handle_remote_batch_search(body: Dict[str, Any], jobs: JobManager) -> Dict[s
             "applied_stages": list(eff_stages) if eff_stages else [],
             "applied_status": eff_status or "ALL",
             "hosts": ordered,
+            "mes_errors": mes_errors,
         }
 
-    job_id = jobs.start_job("remote_batch_search", _run, meta={"host_count": len(host_list)})
+    job_id = jobs.start_job(
+        "remote_batch_search",
+        _run,
+        meta={"host_count": len(host_plan), "mes_pending": len(mes_pending_rows)},
+    )
     return {"job_id": job_id}
 
 

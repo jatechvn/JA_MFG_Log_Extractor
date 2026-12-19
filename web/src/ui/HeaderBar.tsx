@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import type { AuthState } from '../services/api';
-import { Clock, FileText, Folder, Globe, LogOut, Moon, Radar, Search, Server, Settings, ShieldCheck, Sun, Zap } from './Icons';
+import type { AuthState, MesStatus } from '../services/api';
+import { Clock, Cloud, FileText, Folder, Globe, LogOut, Moon, Radar, Search, Server, Settings, ShieldCheck, Sun, Zap } from './Icons';
 import { Lang, nextLang, t } from '../i18n/translations';
 
 export type TabKey = 'remote' | 'fleet' | 'local' | 'reports' | 'cycle';
@@ -12,6 +12,7 @@ interface HeaderBarProps {
   publicLan: boolean;
   lanUrls: string[];
   auth: AuthState;
+  mesStatus: MesStatus | null;
   lang: Lang;
   theme: 'light' | 'dark';
   perf: PerfMode;
@@ -21,6 +22,7 @@ interface HeaderBarProps {
   onToggleTheme: () => void;
   onTogglePerf: () => void;
   onOpenPalette: () => void;
+  onOpenMes: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
 }
@@ -39,6 +41,7 @@ export function HeaderBar({
   publicLan,
   lanUrls,
   auth,
+  mesStatus,
   lang,
   theme,
   perf,
@@ -48,6 +51,7 @@ export function HeaderBar({
   onToggleTheme,
   onTogglePerf,
   onOpenPalette,
+  onOpenMes,
   onOpenSettings,
   onLogout,
 }: HeaderBarProps) {
@@ -199,6 +203,24 @@ export function HeaderBar({
             type="button"
           >
             {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+          </button>
+          <button
+            className={`btn btn-sm expand-btn ${mesStatus?.logged_in ? 'btn-active' : ''}`}
+            onClick={onOpenMes}
+            title={
+              mesStatus?.logged_in
+                ? `${t(lang, 'mesLoggedIn')}: ${mesStatus.account || mesStatus.username}`
+                : t(lang, 'mesLogin')
+            }
+            aria-label={t(lang, 'mesTitle')}
+            type="button"
+          >
+            <Cloud size={14} />
+            <span className="expand-label mono">
+              {mesStatus?.logged_in
+                ? `MES • ${(mesStatus.account || mesStatus.username || 'OK').slice(0, 12)}`
+                : 'MES'}
+            </span>
           </button>
           {auth.authenticated && (
             <>

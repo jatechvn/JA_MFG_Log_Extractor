@@ -612,3 +612,28 @@
 - **Bộ Kiểm Thử Toàn Diện**: 158 unit tests đạt 100% pass, `npm run build` (`web/`) sạch, `compileall` sạch, CLI help smoke test pass.
 - **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.9.0_Windows_x64.zip` (tích hợp `web/dist/` và stdlib `http/` + `html/` cho `python_runtime`), cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập vượt qua hoàn toàn.
 - **Tài liệu & Đồng bộ**: Đồng bộ `v1.9.0` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình `config.json` và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.
+
+## CloudMES Login & Auto-IP Integration — 2026-12-19
+
+- **Backend stdlib (`module/ip_utils.py`, `module/mes_client.py`, `module/mes_browser.py`, `module/web_handlers_mes.py`, `module/web_handlers_work.py`, `module/web_server.py`)**:
+  - `parse_testhost_to_ip()` ánh xạ hostname xưởng (`vnmctp116188` → `172.19.116.188`, `vnmctp188`, `fvnmbft11611`, `vnmctp11699`, IPv4, UNC path).
+  - `MesSessionManager` (0 thư viện ngoài): đăng nhập `SSO` / `CLOUDMES` (+ Captcha) / `BROWSER`, lưu phiên tại `reports/.mes_session.json` (DPAPI Windows cho `saved_password`, tuyệt đối không lộ token/password qua API), tự động đăng nhập lại ngầm khi HTTP 401.
+  - `resolve_sn_test_host()` ưu tiên **bản ghi PASS mới nhất** khớp stage mặc định (`jbod_cto` / `rbod_fin2`), sau đó PASS mới nhất mọi stage, rồi fallback mới nhất / `snProcess`.
+  - `module/mes_browser.py`: mở Chrome/Edge hoặc bắt tab `vncmes.ces.myfiinet.com` sẵn có qua CDP + WebSocket RFC-6455 stdlib để lấy token.
+  - Phân quyền LAN: mọi máy cùng LAN dùng chung phiên MES để `POST /api/mes/resolve` và tìm log trống IP; chỉ **Localhost hoặc Admin** mới được đăng nhập / đổi tài khoản / đăng xuất / browser-sync MES.
+  - `POST /api/remote/batch-search` hỗ trợ hàng **trống IP**: chạy 2 pha SSE (`mes_resolve` → `search`), gom trùng host, trả kèm `mes_info` và `mes_errors`.
+- **Headless CLI (`extract_mfg_logs.py`)**:
+  - Bổ sung `--mes-auto` (và tự kích hoạt khi truyền `--sn` không kèm `--ip`/local flags) + `--mes-login-browser` (mở trình duyệt lấy & lưu token MES).
+- **Web Frontend (`web/src/`)**:
+  - Nút `MES` gọn trên `HeaderBar` (theo cơ chế co icon `.expand-btn`), modal `MesLoginModal.tsx`, hỗ trợ bỏ trống IP + nút **Tra IP MES** + badge `MES: <host> • <stage> • <result>` trong `RemoteTab.tsx`.
+- **Verification**:
+  - `py_compile` pass; `python -B -m unittest discover -s tests` → **175/175 OK** (bổ sung `tests/test_mes_client.py` + 3 test MES trong `tests/test_web_api.py`); `cd web && npm run build` pass (442ms); `extract_mfg_logs.py --help` xác nhận cờ mới.
+  - Chưa chạy live CloudMES/SSH trên mạng xưởng thật trong phiên test tự động này (đã mock đầy đủ HTTP/CDP/SSH).
+
+## Release v1.9.1 — 2026-12-19
+
+- **Phát hành v1.9.1 tích hợp CloudMES Login & Tự động Tra IP Máy Test (`--mes-auto`, `--mes-login-browser`)**:
+  - Tích hợp [module/mes_client.py](../module/mes_client.py), [module/mes_browser.py](../module/mes_browser.py), [module/web_handlers_mes.py](../module/web_handlers_mes.py), mở rộng `parse_testhost_to_ip()` ([module/ip_utils.py](../module/ip_utils.py)), [module/web_handlers_work.py](../module/web_handlers_work.py), [module/web_server.py](../module/web_server.py), [extract_mfg_logs.py](../extract_mfg_logs.py) và Web Frontend (`MesLoginModal.tsx`, `HeaderBar.tsx`, `RemoteTab.tsx`).
+- **Bộ Kiểm Thử Toàn Diện**: 175 unit tests đạt 100% pass, `npm run build` (`web/`) sạch, `compileall` sạch, CLI help smoke test pass.
+- **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.9.1_Windows_x64.zip`, cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập vượt qua hoàn toàn.
+- **Tài liệu & Đồng bộ**: Đồng bộ `v1.9.1` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `web/package.json`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình `config.json` và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.

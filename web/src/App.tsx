@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, AuthState, HealthInfo, RemoteTargetRow, StationsPayload } from './services/api';
+import { api, AuthState, HealthInfo, MesStatus, RemoteTargetRow, StationsPayload } from './services/api';
 import { Lang, nextLang } from './i18n/translations';
 import { HeaderBar, PerfMode, TabKey } from './ui/HeaderBar';
 import { RemoteTab } from './ui/RemoteTab';
@@ -8,6 +8,7 @@ import { LocalBatchTab } from './ui/LocalBatchTab';
 import { ReportsTab } from './ui/ReportsTab';
 import { CycleTimeTab } from './ui/CycleTimeTab';
 import { SettingsModal } from './ui/SettingsModal';
+import { MesLoginModal } from './ui/MesLoginModal';
 import { CommandPaletteModal } from './ui/CommandPaletteModal';
 
 function detectInitialTheme(): 'light' | 'dark' {
@@ -33,6 +34,7 @@ function detectInitialPerf(): PerfMode {
 export function App() {
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [auth, setAuth] = useState<AuthState>({ authenticated: false, role: 'viewer', username: '' });
+  const [mesStatus, setMesStatus] = useState<MesStatus | null>(null);
   const [stations, setStations] = useState<StationsPayload | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>('remote');
 
@@ -45,6 +47,7 @@ export function App() {
   const [reportTargetFolder, setReportTargetFolder] = useState<string | undefined>(undefined);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [mesOpen, setMesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
@@ -72,6 +75,7 @@ export function App() {
       });
     }).catch(() => {});
     void api.stations().then(setStations).catch(() => {});
+    void api.mesStatus().then(setMesStatus).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -81,6 +85,7 @@ export function App() {
         setPaletteOpen((v) => !v);
       } else if (e.key === 'Escape') {
         setPaletteOpen(false);
+        setMesOpen(false);
         setSettingsOpen(false);
       }
     };
@@ -106,13 +111,18 @@ export function App() {
     setSettingsOpen(false);
   }, [activeRowId]);
 
+  const handleAuthChanged = useCallback((nextAuth: AuthState) => {
+    setAuth(nextAuth);
+    void api.mesStatus().then(setMesStatus).catch(() => {});
+  }, []);
+
   const handleLogout = useCallback(async () => {
     try {
       await api.authLogout();
     } finally {
-      setAuth({ authenticated: false, role: 'viewer', username: '' });
+      handleAuthChanged({ authenticated: false, role: 'viewer', username: '' });
     }
-  }, []);
+  }, [handleAuthChanged]);
 
   const lanMode = Boolean(health?.lan_mode);
   const publicLan = Boolean(health?.public_lan);
@@ -126,6 +136,7 @@ export function App() {
         publicLan={publicLan}
         lanUrls={lanUrls}
         auth={auth}
+        mesStatus={mesStatus}
         lang={lang}
         theme={theme}
         perf={perf}
@@ -135,6 +146,7 @@ export function App() {
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onTogglePerf={() => setPerf((p) => (p === 'lite' ? 'balanced' : 'lite'))}
         onOpenPalette={() => setPaletteOpen(true)}
+        onOpenMes={() => setMesOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onLogout={() => void handleLogout()}
       />
@@ -144,11 +156,13 @@ export function App() {
           <RemoteTab
             lang={lang}
             lanMode={lanMode}
+            mesStatus={mesStatus}
             stations={stations}
             rows={rows}
             activeRowId={activeRowId}
             onChangeRows={setRows}
             onChangeActiveRowId={setActiveRowId}
+            onOpenMes={() => setMesOpen(true)}
             onOpenReportFolder={handleOpenReportFolder}
           />
         )}
@@ -170,8 +184,17 @@ export function App() {
         auth={auth}
         lanUrls={lanUrls}
         onClose={() => setSettingsOpen(false)}
-        onAuthChanged={setAuth}
+        onAuthChanged={handleAuthChanged}
         onSelectHistory={handleSelectHistory}
+      />
+
+      <MesLoginModal
+        open={mesOpen}
+        lang={lang}
+        mesStatus={mesStatus}
+        onClose={() => setMesOpen(false)}
+        onStatusChanged={setMesStatus}
+        onOpenAdminSettings={() => setSettingsOpen(true)}
       />
 
       <CommandPaletteModal

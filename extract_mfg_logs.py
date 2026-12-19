@@ -49,7 +49,7 @@ from module.reporting import (
 
 APP_NAME = "JA_MFG_Log_Extractor"
 APP_TITLE = "CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS)"
-APP_VERSION = "1.9.0"
+APP_VERSION = "1.9.1"
 APP_BUILD = "0"
 
 # Enable UTF-8 & ANSI escape sequences on Windows console
@@ -111,6 +111,125 @@ def process_fleet_extraction(*args, **kwargs):
     return _process_fleet_extraction(*args, **kwargs)
 
 
+def _ensure_cli_mes_session(force_browser: bool = False):
+    from module.mes_browser import capture_mes_credentials_via_browser
+    from module.mes_client import MesError, MesSessionManager
+
+    mes = MesSessionManager()
+    if not force_browser and mes.ensure_authenticated() and mes.verify_session():
+        st = mes.get_status(verify=False)
+        print(f"{Color.GREEN}✓ Đang dùng phiên CloudMES: {st.get('account') or st.get('username') or 'MES'}{Color.RESET}")
+        return mes
+
+    creds = capture_mes_credentials_via_browser(
+        wait_login_sec=120.0,
+        launch_if_needed=True,
+        on_status=lambda msg: print(f"{Color.CYAN}[MES] {msg}{Color.RESET}"),
+    )
+    if not creds or not creds.get("token"):
+        print(f"{Color.RED}✖ Không lấy được token CloudMES từ trình duyệt.{Color.RESET}")
+        sys.exit(1)
+    try:
+        st = mes.import_browser_credentials(
+            creds["token"],
+            uuid_val=creds.get("uuid", ""),
+            operation_id=creds.get("operation_id", ""),
+            cookie=creds.get("cookie", ""),
+            verify=True,
+        )
+    except MesError as exc:
+        print(f"{Color.RED}✖ Token CloudMES không hợp lệ: {exc}{Color.RESET}")
+        sys.exit(1)
+    print(f"{Color.GREEN}✓ Đã lưu phiên CloudMES: {st.get('account') or 'MES_USER'}{Color.RESET}")
+    return mes
+
+
+def _run_cli_mes_auto(args):
+    from module import config as m_config
+    from module import remote_workflow as m_remote_wf
+    from module.log_finder import parse_sn_list
+
+    raw_sn = args.sn or args.target_sn
+    if not raw_sn:
+        print(f"{Color.RED}✖ Vui lòng truyền --sn (hoặc --target-sn) khi chạy --mes-auto.{Color.RESET}")
+        sys.exit(1)
+
+    sns = parse_sn_list(raw_sn)
+    if not sns:
+        print(f"{Color.RED}✖ Không có Serial Number hợp lệ trong '{raw_sn}'.{Color.RESET}")
+        sys.exit(1)
+
+    mes = _ensure_cli_mes_session(force_browser=bool(args.mes_login_browser))
+    eff_stages, eff_status, _ = m_remote_wf.resolve_remote_filter_config(
+        stages=args.stage,
+        status_filter=args.status,
+        all_logs=args.all_logs,
+        diagnose=args.diagnose,
+    )
+    print(
+        f"{Color.CYAN}[MES] Đang tra cứu {len(sns)} SN trên CloudMES "
+        f"(ưu tiên: {eff_status or 'ALL'}, stage: {','.join(eff_stages) if eff_stages else 'ALL'})...{Color.RESET}"
+    )
+    resolved = mes.resolve_sn_batch(
+        sns,
+        prefer_status=eff_status or "pass",
+        prefer_stages=list(eff_stages) if eff_stages else None,
+        ip_prefix=m_config.DEFAULT_IP_PREFIX,
+    )
+
+    host_groups = {}
+    mes_failed = False
+    for item in resolved:
+        sn_tok = item.get("sn", "")
+        if item.get("ok") and item.get("ip"):
+            ip = item["ip"]
+            host_groups.setdefault(ip, []).append(sn_tok)
+            note = f" ({item['fallback_note']})" if item.get("fallback_note") else ""
+            print(
+                f"  {Color.GREEN}✓{Color.RESET} {sn_tok} -> {item.get('test_host') or '-'} -> {ip} "
+                f"[{item.get('process_code') or '-'} / {item.get('test_result') or '-'} / {item.get('test_end_date') or '-'}]{note}"
+            )
+        else:
+            mes_failed = True
+            print(f"  {Color.RED}✖{Color.RESET} {sn_tok} -> {item.get('error') or 'Không tìm thấy IP trên MES.'}")
+
+    if not host_groups:
+        sys.exit(1)
+
+    all_results = []
+    any_error = mes_failed
+    for ip, ip_sns in host_groups.items():
+        print(f"\n{Color.CYAN}▶ Đang xử lý trạm {ip} ({', '.join(ip_sns)})...{Color.RESET}")
+        try:
+            results = process_remote_extraction(
+                raw_ip=ip, raw_sn=",".join(ip_sns), output_base_raw=args.output_dir,
+                latest_n=args.latest, max_days=args.days, remote_path=args.remote_path,
+                ssh_user=args.ssh_user, ssh_password=args.ssh_password, ssh_port=args.ssh_port,
+                connection_mode=args.connection, bridge_host=args.bridge_host,
+                bridge_user=args.bridge_user, bridge_password=args.bridge_password,
+                bridge_transport=args.bridge_transport, keep_raw_zip=args.keep_raw_zip,
+                diagnose=args.diagnose,
+                interactive=(args.latest is None and not args.list_only and sys.stdin.isatty()),
+                export_csv=not args.list_only, custom_csv_path=args.export_summary_csv,
+                list_only=args.list_only, stages=args.stage, status_filter=args.status,
+                all_logs=args.all_logs, download_only=args.download_only,
+            )
+            if not results or any(r.get("status") != "SUCCESS" for r in results):
+                any_error = True
+            if results:
+                all_results.extend(results)
+        except Exception as exc:
+            any_error = True
+            print(f"{Color.RED}✖ Lỗi kết nối/trích xuất tại {ip}: {exc}{Color.RESET}")
+
+    if args.verify_sample and all_results and not args.download_only:
+        all_ok, _ = compare_with_golden_sample(all_results[0]["out_dir"], args.verify_sample)
+        if not all_ok:
+            sys.exit(1)
+    if any_error or not all_results:
+        sys.exit(1)
+
+
 def _launch_web(args):
     from module.web_server import run_web_server
 
@@ -165,6 +284,8 @@ def _build_parser():
     parser.add_argument("--lan", action="store_true", help="Bind Web UI to 0.0.0.0 and disable server Explorer/clipboard/dialogs for all clients.")
     parser.add_argument("--local-only", action="store_true", help="Bind Web UI to 127.0.0.1 only (disable LAN sharing).")
     parser.add_argument("--no-browser", action="store_true", help="Do not auto-open the browser when launching Web UI.")
+    parser.add_argument("--mes-auto", action="store_true", help="Auto-resolve latest PASS Test Host IP from CloudMES for --sn without specifying --ip.")
+    parser.add_argument("--mes-login-browser", action="store_true", help="Open Chrome/Edge to CloudMES and capture/save the session token for CLI & Web.")
     parser.add_argument("--in-terminal", action="store_true", help=argparse.SUPPRESS)
     return parser
 
@@ -174,6 +295,10 @@ def main():
 
     if args.web:
         _launch_web(args)
+        return
+
+    if args.mes_login_browser and not (args.sn or args.target_sn) and not args.mes_auto:
+        _ensure_cli_mes_session(force_browser=True)
         return
 
     if args.generate_csv_template:
@@ -306,6 +431,18 @@ def main():
             all_ok, _ = compare_with_golden_sample(res["out_dir"], args.verify_sample)
             if not all_ok:
                 sys.exit(1)
+        return
+
+    if args.mes_auto or (
+        (args.sn or args.target_sn)
+        and not args.ip
+        and not args.fleet_scan
+        and not args.input_dir
+        and not args.batch_dir
+        and not args.csv_file
+        and not args.cycle_time
+    ):
+        _run_cli_mes_auto(args)
         return
 
     _launch_web(args)

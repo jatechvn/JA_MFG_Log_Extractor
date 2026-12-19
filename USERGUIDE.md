@@ -1,8 +1,13 @@
-# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.9.0
+# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.9.1
 
 Tài liệu hướng dẫn chi tiết các thao tác vận hành, cấu hình kết nối từ xa (Indirect Bridge) và sử dụng công cụ **JA_MFG_Log_Extractor** dành cho kỹ sư kiểm thử (TE), kỹ sư sản xuất (PE), kỹ sư phân tích lỗi (FA) và nhân viên vận hành trạm test.
 
-### Thao tác mới trong v1.9.0
+### Thao tác mới trong v1.9.1
+
+- **Tích hợp CloudMES Login & Tự động Tra IP Máy Test (`--mes-auto`, `--mes-login-browser`)**:
+  - Hỗ trợ đăng nhập CloudMES (`SSO`, `CLOUDMES` + Captcha, hoặc `BROWSER` lấy token qua Chrome/Edge) ngay trên Web UI (`MesLoginModal`, nút `MES` trên HeaderBar) hoặc qua Headless CLI.
+  - Tự động tra cứu IP máy test từ Serial Number khi bỏ trống ô IP trên Web UI (nút **Tra IP MES**, `POST /api/mes/resolve`) hoặc khi chạy CLI chỉ truyền `--sn` mà không cần nhớ IP trạm.
+  - Phiên đăng nhập MES được lưu an toàn tại `reports/.mes_session.json` (mã hóa DPAPI Windows), tự động đăng nhập lại ngầm khi hết hạn (HTTP 401), và chia sẻ an toàn trong mạng LAN (chỉ Localhost/Admin mới được phép đăng nhập/đổi tài khoản).
 
 - **Giao diện Web UI Mặc định (`web/`) + Python Web Backend (`module/web_*.py`)**:
   - Chạy trực tiếp `Chay_Tool_Log.bat` hoặc `python extract_mfg_logs.py` sẽ tự khởi chạy Web Server (`0.0.0.0:8765`, có `--local-only` nếu chỉ dùng nội bộ) và mở trình duyệt với các tab: **Remote**, **Fleet**, **Local/Batch**, **Reports**, **Cycle Time**, **Settings/Admin (`FT`/`123`)**, hỗ trợ đa ngôn ngữ `VI/EN/ZH`, Light/Dark theme, `Ctrl+K` Command Palette, nhiều hàng IP–SN (`+`/`-`) và bộ phân tích dải IP/SN (`188 ~ 190`, `1VAD4YB005 ~ 008`).
@@ -76,7 +81,7 @@ Khi khởi động, màn hình menu chính hiển thị 7 lựa chọn. Toàn b�
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────┐
-│  CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS) - v1.9.0  │
+│  CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS) - v1.9.1  │
 └─────────────────────────────────────────────────────────────────────┘
 
 Vui lòng chọn chế độ làm việc:

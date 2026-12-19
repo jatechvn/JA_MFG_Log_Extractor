@@ -227,3 +227,80 @@ def expand_ip_list(
     if len(result) > max_hosts:
         raise ValueError(f"Số lượng IP vượt giới hạn tối đa ({max_hosts} trạm/ô).")
     return result
+
+
+_IPV4_EXTRACT_RE = re.compile(r"(?<!\d)(\d{1,3}(?:\.\d{1,3}){3})(?!\d)")
+_HOST_FULL_OCTETS_RE = re.compile(r"^[a-z_-]+(\d{4,6})$")
+_HOST_SHORT_OCTET_RE = re.compile(
+    r"^(?:vnmctp|fvnmbft|ctp|bft|host|stn|station)[a-z_-]*(\d{1,3})$"
+)
+
+
+def parse_testhost_to_ip(
+    raw_host: str,
+    ip_prefix: Optional[str] = None,
+    default_octet3: str = DEFAULT_STATION_OCTET3,
+) -> Optional[str]:
+    """Chuyển đổi tên máy Test Host / Loc / đường dẫn log từ MES sang địa chỉ IPv4 hợp lệ.
+
+    Hỗ trợ:
+    - IPv4 trực tiếp hoặc trong đường dẫn UNC/URL (VD: '172.19.116.188', '\\\\172.19.116.188\\logs\\a.zip')
+    - Hostname xưởng kèm 4-6 chữ số cuối (VD: 'vnmctp116188' -> '172.19.116.188', 'fvnmbft11611' -> '172.19.116.11', 'vnmctp11699' -> '172.19.116.99')
+    - Hostname xưởng kèm 1-3 chữ số cuối (VD: 'vnmctp188' -> '172.19.116.188', 'fvnmbft11' -> '172.19.116.11')
+    - Chuỗi số rút gọn ('116.188', '116188', '.188', '188')
+    """
+    if not raw_host or not str(raw_host).strip():
+        return None
+    if ip_prefix is None:
+        from . import config
+        ip_prefix = config.DEFAULT_IP_PREFIX
+
+    text = str(raw_host).strip()
+
+    # 1. Tìm IPv4 trực tiếp trong chuỗi (hỗ trợ cả đường dẫn UNC / URL)
+    for match in _IPV4_EXTRACT_RE.finditer(text):
+        cand = match.group(1)
+        try:
+            addr = ipaddress.ip_address(cand)
+            if addr.version == 4:
+                return str(addr)
+        except ValueError:
+            continue
+
+    # 2. Lấy token host đầu tiên (cắt path/port/khoảng trắng)
+    token = text.strip("\\/ ")
+    token = re.split(r"[\\/\s:;,]+", token, maxsplit=1)[0].strip().lower()
+    if not token:
+        return None
+    # Loại domain suffix nếu có mà không phải chuỗi IPv4 rút gọn dạng số.số
+    if "." in token and not re.fullmatch(r"\.?\d{1,3}(?:\.\d{1,3})?", token):
+        token = token.split(".", 1)[0]
+
+    # 3. Hostname chữ + 4..6 chữ số (vd vnmctp116188, fvnmbft11611, vnmctp11699)
+    m_full = _HOST_FULL_OCTETS_RE.match(token)
+    if m_full:
+        digits = m_full.group(1)
+        o3_str, o4_str = digits[:3], digits[3:]
+        if o4_str:
+            o3, o4 = int(o3_str), int(o4_str)
+            if 0 <= o3 <= 255 and 1 <= o4 <= 254:
+                return f"{ip_prefix}.{o3}.{o4}"
+
+    # 4. Hostname tiền tố xưởng + 1..3 chữ số cuối (vd vnmctp188, fvnmbft11)
+    m_short = _HOST_SHORT_OCTET_RE.match(token)
+    if m_short:
+        o4 = int(m_short.group(1))
+        if 1 <= o4 <= 254:
+            return f"{ip_prefix}.{default_octet3}.{o4}"
+
+    # 5. Dạng số rút gọn ('116.188', '116188', '.188', '188')
+    if re.fullmatch(r"\.?\d{1,3}(?:\.\d{1,3})?|\d{4,6}", token):
+        candidate = normalize_ip(token, ip_prefix, default_octet3=default_octet3)
+        try:
+            addr = ipaddress.ip_address(candidate)
+            if addr.version == 4:
+                return str(addr)
+        except ValueError:
+            return None
+
+    return None

@@ -7,6 +7,27 @@ và tuân thủ chuẩn [Semantic Versioning](https://semver.org/lang/vi/).
 
 ---
 
+## [v1.9.1] - 2026-12-19
+
+### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)
+- **Tích hợp CloudMES Login & Tự động Tra IP Máy Test**:
+  - Thêm [module/mes_client.py](module/mes_client.py) (0 dependency ngoài): hỗ trợ đăng nhập `SSO` / `CLOUDMES` (+ Captcha) / `BROWSER`, lưu phiên an toàn tại `reports/.mes_session.json` (mã hóa DPAPI Windows cho `saved_password`, không lộ token/password qua API), tự động đăng nhập lại ngầm khi HTTP 401.
+  - Thêm `parse_testhost_to_ip()` ([module/ip_utils.py](module/ip_utils.py)) ánh xạ hostname xưởng (`vnmctp116188` -> `172.19.116.188`, `vnmctp188`, `fvnmbft11611`, `vnmctp11699`, IPv4, UNC path) và `resolve_sn_test_host()` ưu tiên bản ghi `PASS` mới nhất khớp stage mặc định (`jbod_cto`/`rbod_fin2`).
+  - Thêm [module/mes_browser.py](module/mes_browser.py) tự mở Chrome/Edge hoặc bắt tab `vncmes.ces.myfiinet.com` qua CDP + WebSocket RFC-6455 stdlib để lấy token.
+  - Thêm [module/web_handlers_mes.py](module/web_handlers_mes.py), mở rộng [module/web_handlers_work.py](module/web_handlers_work.py) và [module/web_server.py](module/web_server.py): hỗ trợ 2 pha SSE `mes_resolve -> search` cho các hàng trống IP; chia sẻ phiên MES trong LAN (chỉ Localhost/Admin mới được đăng nhập/đăng xuất/browser-sync).
+  - Cập nhật Web Frontend ([HeaderBar.tsx](web/src/ui/HeaderBar.tsx), [MesLoginModal.tsx](web/src/ui/MesLoginModal.tsx), [RemoteTab.tsx](web/src/ui/RemoteTab.tsx), [App.tsx](web/src/App.tsx), [api.ts](web/src/services/api.ts), [translations.ts](web/src/i18n/translations.ts)): nút `MES` trên HeaderBar, modal đăng nhập MES, hỗ trợ bỏ trống IP + nút **Tra IP MES** + badge `MES: <host> • <stage> • <result>`.
+  - Cập nhật Headless CLI ([extract_mfg_logs.py](extract_mfg_logs.py)): bổ sung `--mes-auto` (tự kích hoạt khi truyền `--sn` không kèm `--ip`/local flags) và `--mes-login-browser`.
+
+### 🧪 Kiểm thử Tự động & Chất lượng (Testing & Quality)
+- **Mở rộng Bộ Kiểm Thử (175 Unit Tests Pass + Vite Build)**:
+  - Bổ sung [tests/test_mes_client.py](tests/test_mes_client.py) và 3 integration tests MES trong [tests/test_web_api.py](tests/test_web_api.py).
+  - Toàn bộ 175 unit tests đạt 100% OK, `vite build` sạch.
+
+### 📦 Phát hành
+- Đồng bộ phiên bản `v1.9.1` trên toàn bộ mã nguồn, launcher, tài liệu hướng dẫn và bản đóng gói phát hành `dist/`.
+
+---
+
 ## [v1.9.0] - 2026-12-19
 
 ### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)

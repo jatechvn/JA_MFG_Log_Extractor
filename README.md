@@ -1,6 +1,6 @@
 # JA_MFG_Log_Extractor
 
-![Version](https://img.shields.io/badge/version-1.9.0-blue)
+![Version](https://img.shields.io/badge/version-1.9.1-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/license-Proprietary-orange)
@@ -36,8 +36,12 @@
 
 ---
 
-## 🚀 Tính năng nổi bật (v1.9.0)
+## 🚀 Tính năng nổi bật (v1.9.1)
 
+- 🔗 **Tích hợp CloudMES Login & Tự động Tra IP Máy Test (`--mes-auto`, `--mes-login-browser`)**:
+  - `module/mes_client.py` & `module/mes_browser.py` (0 dependency): Hỗ trợ đăng nhập `SSO` / `CLOUDMES` (+ Captcha) / `BROWSER` (Chrome/Edge CDP + WebSocket RFC-6455), lưu phiên mã hóa DPAPI tại `reports/.mes_session.json`, tự động gia hạn khi HTTP 401.
+  - `parse_testhost_to_ip()` & `resolve_sn_test_host()`: Ánh xạ hostname xưởng (`vnmctp116188` -> `172.19.116.188`) ưu tiên bản `PASS` mới nhất theo stage mặc định; hỗ trợ bỏ trống ô IP trên Web UI (2 pha SSE `mes_resolve -> search`), nút **Tra IP MES**, modal `MesLoginModal` và phân quyền LAN an toàn.
+  - Bổ sung `tests/test_mes_client.py` + 3 tests MES trong `tests/test_web_api.py`, nâng tổng số lên **`175/175` unit tests OK**.
 - 🖥 **Giao diện Web UI Hiện đại Mặc định (`web/`) & Python Web Backend Stdlib (`module/web_*.py`)**:
   - Mở mặc định khi chạy `Chay_Tool_Log.bat` hoặc `extract_mfg_logs.py` (cổng `8765`, bind LAN `0.0.0.0` kèm phân quyền Admin `FT`/`123`, hoặc `--local-only`).
   - Giao diện React 18 + Vite 5 + TypeScript (0 thư viện UI nặng): **Remote** (nhiều hàng IP–SN `+`/`-`, bản đồ trạm tương tác), **Fleet Scan**, **Local/Batch**, **Reports** (Golden Sample Diff có cấu trúc), **Cycle Time**, đa ngôn ngữ `VI/EN/ZH`, Light/Dark theme, `Ctrl+K` Command Palette.
@@ -158,6 +162,9 @@ JA_MFG_Log_Extractor/
 │   ├── web_handlers_system.py # API health, stations, catalog, config, history
 │   ├── web_handlers_reports.py# API duyệt reports/ & Golden Sample Diff
 │   ├── web_handlers_work.py # API local, batch, cycle-time, remote, fleet
+│   ├── web_handlers_mes.py  # API đăng nhập, trạng thái & tra IP CloudMES
+│   ├── mes_client.py        # Client CloudMES stdlib + DPAPI session + resolve IP
+│   ├── mes_browser.py       # Đồng bộ token CloudMES qua Chrome/Edge CDP WebSocket
 │   ├── log_io.py            # Quản lý đọc/ghi, giải nén stream & đường dẫn log
 │   ├── extract_basic.py     # Parser cho IO tiêu chuẩn (SAF...) & Chassis 2U
 │   ├── extract_chassis_2u12.py # Parser cho Dell 2U12 (G1JNY/WTK5R) & 2U24 (TYNP0/W7DDK)
@@ -194,7 +201,7 @@ JA_MFG_Log_Extractor/
 │   ├── ip_utils.py          # Chuẩn hóa & mở rộng dải IP (expand_ip_list)
 │   ├── winrm_socket.py      # Socket-like adapter cho WinRM Bridge
 │   └── winrm_bridge.ps1     # Kịch bản PowerShell TCP Bridge trên trạm trung gian
-├── tests/                   # Bộ 158 kiểm thử tự động toàn diện
+├── tests/                   # Bộ 175 kiểm thử tự động toàn diện
 ├── config_sample.json       # Mẫu cấu hình kết nối từ xa (sao chép thành config.json)
 ├── Chay_Tool_Log.bat        # Trình khởi chạy thích ứng Windows
 ├── mau_danh_sach_log.csv    # File CSV mẫu cho chế độ xử lý hàng loạt

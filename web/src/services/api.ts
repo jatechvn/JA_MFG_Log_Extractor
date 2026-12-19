@@ -4,6 +4,52 @@ export interface AuthState {
   username: string;
 }
 
+export interface MesStatus {
+  logged_in: boolean;
+  account: string;
+  username: string;
+  login_method: 'SSO' | 'CLOUDMES' | 'BROWSER' | string;
+  cope_code: string;
+  remember_password: boolean;
+  auto_login: boolean;
+  has_saved_password: boolean;
+  last_verified_at: string;
+  can_manage: boolean;
+}
+
+export interface MesResolveItem {
+  sn: string;
+  canonical_sn: string;
+  ok: boolean;
+  test_host: string;
+  ip: string;
+  process_code: string;
+  test_result: string;
+  test_end_date: string;
+  product_no: string;
+  zip_file_name: string;
+  source: string;
+  fallback_note: string;
+  error: string;
+}
+
+export interface MesErrorItem {
+  sn: string;
+  row_ids: string[];
+  error: string;
+  test_host?: string;
+  process_code?: string;
+  test_result?: string;
+}
+
+export interface MesResolveResponse {
+  items: MesResolveItem[];
+  ok_count: number;
+  error_count: number;
+  applied_stages: string[];
+  applied_status: string;
+}
+
 export interface HealthInfo {
   ok: boolean;
   app: string;
@@ -78,6 +124,7 @@ export interface RemoteHostSearchBlock {
   remote_os: string;
   used_bridge: boolean;
   station: { line: string; octet: number; full_ip: string } | null;
+  mes_info?: Record<string, MesResolveItem>;
   error: string;
   items: RemoteSearchItem[];
 }
@@ -89,6 +136,7 @@ export interface RemoteBatchSearchResponse {
   applied_stages: string[];
   applied_status: string;
   hosts: RemoteHostSearchBlock[];
+  mes_errors?: MesErrorItem[];
 }
 
 export interface RemoteSearchResponse {
@@ -254,6 +302,45 @@ export const api = {
     reqJson<AuthState & { ok: boolean }>('/api/auth/logout', {
       method: 'POST',
       body: '{}',
+    }),
+  mesStatus: (verify = false) =>
+    reqJson<MesStatus>(`/api/mes/status${verify ? '?verify=1' : ''}`),
+  mesCaptcha: () =>
+    reqJson<{ key: string; image: string }>('/api/mes/captcha'),
+  mesLogin: (body: {
+    username: string;
+    password: string;
+    login_method: 'SSO' | 'CLOUDMES';
+    cope_code?: string;
+    remember_password: boolean;
+    auto_login: boolean;
+    captcha_key?: string;
+    captcha_code?: string;
+  }) =>
+    reqJson<MesStatus & { ok: boolean; error?: string; requires_captcha?: boolean }>('/api/mes/login', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  mesLogout: (clearSavedPassword = false) =>
+    reqJson<MesStatus & { ok: boolean }>('/api/mes/logout', {
+      method: 'POST',
+      body: JSON.stringify({ clear_saved_password: clearSavedPassword }),
+    }),
+  mesBrowserSync: (body: { wait_sec?: number; launch_browser?: boolean } = {}) =>
+    reqJson<MesStatus & { ok: boolean }>('/api/mes/browser-sync', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  mesResolve: (body: {
+    sns: string | string[];
+    stages?: string;
+    status_filter?: string;
+    all_logs?: boolean;
+    diagnose?: boolean;
+  }) =>
+    reqJson<MesResolveResponse>('/api/mes/resolve', {
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
   stations: () => reqJson<StationsPayload>('/api/system/stations'),
   catalog: () => reqJson<{ count: number; items: CatalogItem[] }>('/api/system/catalog'),
