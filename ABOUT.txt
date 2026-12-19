@@ -3,7 +3,7 @@ CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG MFG (IO, CHASSIS & PSU UNITS)
 ================================================================================
 Tên dự án      : JA_MFG_Log_Extractor
 Tên ứng dụng   : Manufacturing Log Extractor (Web UI & Headless CLI — IO, IOM, Chassis, Fan, PSU & HPE MSA 2070)
-Phiên bản      : 1.9.2
+Phiên bản      : 1.9.3
 Ngày phát hành : 2026-12-19
 Bản quyền      : (C) 2026 JA-Tech System / Foxconn CESBG Vietnam
 
@@ -16,8 +16,17 @@ W47DG/7PNTN/F8JVR, Fan 5U 11JVX, PSU 2U DYJW5 & PSU 5U 0R4C4, cùng toàn bộ h
 HPE MSA 2070 / JBOD: P61070-001, P61071-001, P61073-001, P71558-001, S1H41-62001,
 S1H42-62001, S1H44-62001, S1H47-62001, S1H48-62001, S1H54-62001, S1H55-62001, S3T80-62001).
 
-TÍNH NỔI BẬT (v1.9.2):
-1. Bảo mật & Độ tin cậy CloudMES (P0 #1, P0 #2, P1 #4, P2 #5):
+TÍNH NỔI BẬT (v1.9.3):
+1. Quét log mới nhất chỉ cần IP (Bridge-Safe Recent Log Scan, `--recent [N]`):
+   - Hỗ trợ để trống ô SN khi đã nhập IP trên Web UI (`RemoteTab`) hoặc truyền `--recent [N]`
+     trên Headless CLI (mặc định `10`, dropdown `5/10/15/20/30`, trần cứng `30` log / trạm).
+   - Cắt giới hạn ngay trên máy trạm (`find ... | sort -nr | head -n <limit>` trên Linux,
+     `Sort-Object LastWriteTime -Descending | Select-Object -First <limit>` trên Windows)
+     **trước khi** đọc metadata PASS/FAIL/RUN để tránh tràn Jump-Host Bridge.
+   - Bảo vệ Bridge: tối đa `10` trạm / lượt khi để trống SN (vượt → HTTP 400), `max_workers <= 4`
+     qua Bridge, tự tách SN thật khi `sn_query="*"` ở cả Extract và Download Raw ZIP, hiển thị
+     badge `Recent Station Logs (N)` và tự tick 1 log mới nhất.
+2. Kế thừa Bảo mật CloudMES (DPAPI + TLS), Sơ đồ 82 Trạm & Tải nhanh/Batch ZIP (183/183 Unit Tests Pass):
    - Di chuyển tệp phiên MES sang `%LOCALAPPDATA%\JA_MFG_Log_Extractor\mes_session.json`
      (tự động migrate & xóa file cũ), mã hóa DPAPI cho cả `token_enc` và `cookie_enc`,
      chặn đọc/liệt kê mọi file/thư mục ẩn (`.` prefix, HTTP 403) trong `/api/reports`.

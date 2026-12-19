@@ -7,6 +7,25 @@ và tuân thủ chuẩn [Semantic Versioning](https://semver.org/lang/vi/).
 
 ---
 
+## [v1.9.3] - 2026-12-19
+
+### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)
+- **Bridge-Safe IP-Only Recent Log Scan (`--recent [N]`)**:
+  - Thêm `build_linux_recent_command()` và `build_windows_recent_command()` trong [module/remote_commands.py](module/remote_commands.py): cắt giới hạn số lượng log ngay trên máy trạm **trước khi** đọc metadata PASS/FAIL/RUN để tránh tràn Jump-Host Bridge.
+  - Thêm `find_recent_entries()` ([module/remote_fetcher.py](module/remote_fetcher.py)), `search_remote_recent_runs()` ([module/remote_workflow.py](module/remote_workflow.py)), hỗ trợ tự tách SN thật từ tên gói / nội dung log khi `sn_query="*"` ở cả Extract và Download Raw ZIP.
+  - Bổ sung cờ CLI `--recent [N]` (mặc định `10`) trong [extract_mfg_logs.py](extract_mfg_logs.py).
+  - Bảo vệ an toàn Bridge ([module/web_handlers_work.py](module/web_handlers_work.py)): mặc định `10` log mới nhất / trạm (`5/10/15/20/30`, trần cứng `30`), tối đa `10` trạm / lượt khi để trống SN (vượt → HTTP 400), và `max_workers <= 4` khi đi qua Bridge.
+  - Cập nhật Web UI ([web/src/ui/RemoteTab.tsx](web/src/ui/RemoteTab.tsx), [web/src/i18n/translations.ts](web/src/i18n/translations.ts), [web/src/services/api.ts](web/src/services/api.ts)): cho phép để trống ô SN khi đã nhập IP, thêm dropdown `Recent: 5/10/15/20/30` (lưu `localStorage`), hiển thị badge `Recent Station Logs (N)`, tự tick **1 log mới nhất**.
+
+### 🧪 Kiểm thử Tự động & Chất lượng (Testing & Quality)
+- **Bộ Kiểm Thử Toàn Diện (183 Unit Tests Pass + Vite Build)**:
+  - Bổ sung [tests/test_remote_recent_scan.py](tests/test_remote_recent_scan.py) và `test_remote_batch_search_ip_only_recent_and_bridge_guard` ([tests/test_web_api.py](tests/test_web_api.py)); toàn bộ 183 unit tests đạt 100% OK, `vite build` sạch.
+
+### 📦 Phát hành
+- Đồng bộ phiên bản `v1.9.3` trên toàn bộ mã nguồn, launcher, tài liệu hướng dẫn và bản đóng gói phát hành `dist/`.
+
+---
+
 ## [v1.9.2] - 2026-12-19
 
 ### 🛡 Bảo mật & Độ tin cậy (Security & Reliability)

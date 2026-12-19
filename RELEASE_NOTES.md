@@ -1,23 +1,20 @@
-TAG=v1.9.2
-TITLE=JA_MFG_Log_Extractor v1.9.2 — Bảo mật CloudMES (DPAPI + TLS), Sơ đồ 82 trạm (Line 1–4 + JUNO), Dán nhanh SN & Tải Báo cáo ZIP
+TAG=v1.9.3
+TITLE=JA_MFG_Log_Extractor v1.9.3 — Quét log mới nhất chỉ cần IP (Bridge-Safe Recent Log Scan, --recent)
 BODY=
-## JA_MFG_Log_Extractor v1.9.2 — Bảo mật CloudMES, Sơ đồ 82 Trạm & Tải Báo cáo ZIP
+## JA_MFG_Log_Extractor v1.9.3 — Bridge-Safe IP-Only Recent Log Scan
 
-Bản phát hành **v1.9.2** gia cố toàn diện **bảo mật & độ tin cậy CloudMES** (DPAPI token/cookie, tách file phiên ra `%LOCALAPPDATA%`, bật TLS mặc định, chuẩn hóa mốc thời gian hiệu lực), cập nhật **Sơ đồ 82 trạm (`ctp-line-map` v2.2.0)**, bổ sung **nút dán nhanh SN `📋`**, **cuộn mượt xuống kết quả**, **tải nhanh & tải hàng loạt báo cáo `.zip`**, và hoàn thiện **đa ngôn ngữ VI/EN/ZH**.
+Bản phát hành **v1.9.3** bổ sung tính năng **Quét log mới nhất chỉ cần IP (`--recent [N]`)** an toàn cho Jump-Host Bridge, cho phép tìm nhanh các lượt chạy mới nhất trên máy trạm mà không cần nhập trước Serial Number.
 
-### 🌟 Điểm nổi bật trong v1.9.2:
-- **Bảo mật & Độ tin cậy CloudMES (`module/mes_client.py`, `module/web_handlers_reports.py`)**:
-  - Di chuyển tệp phiên mặc định sang `%LOCALAPPDATA%\JA_MFG_Log_Extractor\mes_session.json` (tự động migrate & xóa file cũ), mã hóa DPAPI cho cả `token_enc` và `cookie_enc`, chặn đọc/liệt kê mọi file/thư mục ẩn (`.` prefix, HTTP 403) trong `/api/reports`.
-  - Bật xác thực TLS mặc định (`CERT_REQUIRED` + `check_hostname=True`), hỗ trợ `JA_MES_CA_BUNDLE` cho CA nội bộ.
-  - Chuẩn hóa 1 mốc thời gian hiệu lực duy nhất (`_extract_effective_ts()`), hiển thị `matched_criteria` / `latest_other_note`, và chống ghi đè thao tác đang nhập khi tra MES.
-- **Sơ đồ 82 Trạm (`ctp-line-map` v2.2.0) & Dán nhanh SN (`📋`)**:
-  - Cập nhật `STATION_LINES` 4 cột (`Line 1–4` + `JUNO` đặt dưới `Line 4`), mặc định `all` quét 54 trạm active (`Line 1–3 + JUNO`), bổ sung phạm vi `line4`, `juno`, `line1-4`, `all82`.
-  - Nút dán nhanh `📋` tại từng hàng IP–SN (`Click` thay thế, `Ctrl+Click`/`Shift+Click` nối thêm), tự chuẩn hóa danh sách SN dán từ Excel.
-- **Tải nhanh & Tải toàn bộ Báo cáo `.zip` + Cuộn mượt + Đa ngôn ngữ VI/EN/ZH**:
-  - Thêm `GET /api/reports/download` & `POST /api/reports/download-batch` (stdlib `zipfile`, giới hạn 100 MB, chặn dotfile/traversal 403) cùng nút `[⬇]` và **`Download All (.zip)`** trên `RemoteTab`, `FleetTab`, `LocalBatchTab`.
-  - Cuộn mượt ease-out quartic `720ms` kèm `.results-highlight` khi trích xuất SSE hoàn tất; chuyển 100% chuỗi giao diện sang `t(lang, ...)`.
-- **Bộ Kiểm Thử Toàn Diện (176/176 Unit Tests Pass + Vite Build)**:
-  - Toàn bộ 176 unit tests (bao gồm 16 tests Web API & tải ZIP) đạt 100% OK.
+### 🌟 Điểm nổi bật trong v1.9.3:
+- **Backend & CLI (`module/remote_commands.py`, `module/remote_fetcher.py`, `module/remote_workflow.py`, `module/web_handlers_work.py`, `extract_mfg_logs.py`)**:
+  - Thêm `build_linux_recent_command()` và `build_windows_recent_command()`: cắt số lượng ngay trên máy trạm **trước khi** đọc metadata PASS/FAIL/RUN để tránh tràn Jump-Host Bridge.
+  - Giới hạn an toàn: mặc định `10` log mới nhất / trạm (`5/10/15/20/30`, trần cứng `30`), tối đa `10` trạm / lượt khi để trống SN (vượt → HTTP 400), và `max_workers <= 4` khi đi qua Bridge.
+  - Thêm `find_recent_entries()`, `search_remote_recent_runs()`, tự tách SN thật từ tên gói / nội dung log khi `sn_query="*"` ở cả Extract và Download Raw ZIP.
+  - Bổ sung cờ CLI `--recent [N]` (mặc định `10`).
+- **Giao diện Web UI (`web/src/ui/RemoteTab.tsx`, `web/src/i18n/translations.ts`, `web/src/services/api.ts`)**:
+  - Cho phép để trống ô SN khi đã nhập IP (hiện gợi ý `Recent Scan: N log mới nhất / trạm`), thêm dropdown `Recent: 5/10/15/20/30` (lưu `localStorage`), hiển thị badge `Recent Station Logs (N)`, tự tick **1 log mới nhất**.
+- **Bộ Kiểm Thử Toàn Diện (183/183 Unit Tests Pass + Vite Build)**:
+  - Bổ sung `tests/test_remote_recent_scan.py` và `test_remote_batch_search_ip_only_recent_and_bridge_guard`; toàn bộ 183 unit tests đạt 100% OK.
 
 ### Cài đặt & Sử dụng:
-Giải nén gói `JA_MFG_Log_Extractor_v1.9.2_Windows_x64.zip`, sao chép `config_sample.json` thành `config.json` nếu chưa có, và nhấp đúp `Chay_Tool_Log.bat` để mở Web UI hoặc truyền cờ Headless CLI qua dòng lệnh.
+Giải nén gói `JA_MFG_Log_Extractor_v1.9.3_Windows_x64.zip`, sao chép `config_sample.json` thành `config.json` nếu chưa có, và nhấp đúp `Chay_Tool_Log.bat` để mở Web UI hoặc truyền cờ Headless CLI (`--recent [N]`) qua dòng lệnh.

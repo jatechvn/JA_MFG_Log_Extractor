@@ -6,10 +6,39 @@ import posixpath
 import re
 import shlex
 import uuid
-from typing import List, Optional, Sequence, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 from .log_finder import RemoteLogEntry, detect_log_stage, extract_start_epoch_from_name
 from .path_utils import normalize_remote_path
+
+DEFAULT_RECENT_SCAN_LIMIT = 10
+MAX_RECENT_SCAN_LIMIT = 30
+MAX_IP_ONLY_HOSTS = 10
+RECENT_SN_WILDCARD = "*"
+
+
+def clamp_recent_limit(value: Any, default: int = DEFAULT_RECENT_SCAN_LIMIT) -> int:
+    """Safely parse and clamp recent log scan limit to [1, MAX_RECENT_SCAN_LIMIT]."""
+    if value is None or value == "":
+        return max(1, min(MAX_RECENT_SCAN_LIMIT, int(default)))
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return max(1, min(MAX_RECENT_SCAN_LIMIT, int(default)))
+    return max(1, min(MAX_RECENT_SCAN_LIMIT, n))
+
+
+def _sanitize_stage_tokens(stages: Optional[Sequence[str]]) -> List[str]:
+    if not stages:
+        return []
+    out: List[str] = []
+    for raw in stages:
+        tok = re.sub(r"[^A-Za-z0-9_-]", "", str(raw or "").strip().lower())
+        if not tok or tok == "all":
+            return []
+        if tok not in out:
+            out.append(tok)
+    return out
 
 SELECTIVE_SKIP_DIRS = {"serial_logs", "sysinfo", "connection_configs"}
 SELECTIVE_SKIP_SUFFIXES = (".journal.sqlite", "results.html", "results.tap", ".pcap")
@@ -214,71 +243,165 @@ def build_windows_precompress_command(
     return remote_temp_zip, compress_cmd, cleanup_cmd
 
 
+_LINUX_INSPECT_ENTRIES_SH = (
+    'for p in "$@"; do '
+    'name=${p##*/}; '
+    'if [ -d "$p" ]; then '
+    '  tp="d"; '
+    '  end_m=$(stat -c "%Y" "$p" "$p/$name.log" "$p/ctp_log_metadata.yaml" "$p/mesdetails.log" 2>/dev/null | sort -nr | head -n 1); '
+    '  res="-"; '
+    '  meta="$p/ctp_log_metadata.yaml"; '
+    '  logf="$p/$name.log"; '
+    '  if [ -f "$meta" ]; then '
+    '    if grep -Eq "FAIL_CODE:|TEST_STATUS:[[:space:]]*(ERROR|STOPPED|FAIL)" "$meta" 2>/dev/null; then res="FAIL"; '
+    '    elif grep -Eq "TEST_STATUS:[[:space:]]*COMPLETED" "$meta" 2>/dev/null; then res="PASS"; '
+    '    elif grep -Eq "TEST_STATUS:[[:space:]]*RUNNING" "$meta" 2>/dev/null; then res="RUN"; fi; '
+    '  fi; '
+    '  if [ "$res" = "-" ] || [ "$res" = "RUN" ]; then '
+    '    if [ -f "$logf" ]; then '
+    '      tail_txt=$(tail -c 262144 "$logf" 2>/dev/null); '
+    '      if printf "%s" "$tail_txt" | grep -Eq "Failure routine duration:|Script .* failed|FAIL_CODE|updated test FAIL"; then res="FAIL"; '
+    '      elif printf "%s" "$tail_txt" | grep -Eq "Script .* passed|updated test PASS successfully|FIS .PUT. PASS"; then res="PASS"; fi; '
+    '    fi; '
+    '  fi; '
+    'else '
+    '  tp="f"; '
+    '  end_m=$(stat -c "%Y" "$p" 2>/dev/null); '
+    '  res="-"; '
+    '  case "$name" in '
+    '    *.zip|*.ZIP) '
+    '      stem="${name%.*}"; '
+    '      if command -v unzip >/dev/null 2>&1; then '
+    '        meta_txt=$(unzip -p "$p" "*/ctp_log_metadata.yaml" "ctp_log_metadata.yaml" 2>/dev/null); '
+    '        if [ -n "$meta_txt" ]; then '
+    '          if printf "%s" "$meta_txt" | grep -Eq "FAIL_CODE:|TEST_STATUS:[[:space:]]*(ERROR|STOPPED|FAIL)"; then res="FAIL"; '
+    '          elif printf "%s" "$meta_txt" | grep -Eq "TEST_STATUS:[[:space:]]*COMPLETED"; then res="PASS"; '
+    '          elif printf "%s" "$meta_txt" | grep -Eq "TEST_STATUS:[[:space:]]*RUNNING"; then res="RUN"; fi; '
+    '        fi; '
+    '        if [ "$res" = "-" ] || [ "$res" = "RUN" ]; then '
+    '          tail_txt=$(unzip -p "$p" "$stem/$stem.log" "$stem.log" 2>/dev/null | tail -c 262144); '
+    '          if [ -n "$tail_txt" ]; then '
+    '            if printf "%s" "$tail_txt" | grep -Eq "Failure routine duration:|Script .* failed|FAIL_CODE|updated test FAIL"; then res="FAIL"; '
+    '            elif printf "%s" "$tail_txt" | grep -Eq "Script .* passed|updated test PASS successfully|FIS .PUT. PASS"; then res="PASS"; fi; '
+    '          fi; '
+    '        fi; '
+    '      else '
+    '        py_bin=$(command -v python3 2>/dev/null || command -v python 2>/dev/null); '
+    '        if [ -n "$py_bin" ]; then '
+    '          res=$("$py_bin" -c "import re,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); ns=z.namelist(); r=\'-\'; m=next((n for n in ns if n==\'ctp_log_metadata.yaml\' or n.endswith(\'/ctp_log_metadata.yaml\')),None); t=z.read(m).decode(\'utf-8\',\'ignore\') if m else \'\'; r=(\'FAIL\' if re.search(r\'FAIL_CODE:|TEST_STATUS:\\s*(ERROR|STOPPED|FAIL)\',t) else (\'PASS\' if re.search(r\'TEST_STATUS:\\s*COMPLETED\',t) else (\'RUN\' if re.search(r\'TEST_STATUS:\\s*RUNNING\',t) else \'-\'))); st=sys.argv[2]; l=next((n for n in ns if n in (st+\'/\'+st+\'.log\',st+\'.log\')),None); f=(z.open(l) if (r in (\'-\',\'RUN\') and l) else None); b=b\'\'; exec(\'while True:\\n c=f.read(65536)\\n if not c: break\\n b=(b+c)[-262144:]\') if f else None; f.close() if f else None; lt=b.decode(\'utf-8\',\'ignore\'); r=(\'FAIL\' if (r in (\'-\',\'RUN\') and re.search(r\'Failure routine duration:|Script .* failed|FAIL_CODE|updated test FAIL\',lt)) else (\'PASS\' if (r in (\'-\',\'RUN\') and re.search(r\'Script .* passed|updated test PASS successfully|FIS .PUT. PASS\',lt)) else r)); print(r)" "$p" "$stem" 2>/dev/null || echo "-"); '
+    '        fi; '
+    '      fi; '
+    '      ;; '
+    '  esac; '
+    'fi; '
+    'printf "%s\\t%s\\t%s\\t%s\\t%s\\n" "$name" "${end_m:-0}" "$tp" "$res" "$p"; '
+    'done'
+)
+
+
 def build_linux_find_command(remote_base_path: str, serial_number: str) -> str:
     """Build single-shot POSIX find command reporting name, mtime, type, PASS/FAIL/RUN, and path."""
-    sh_script = (
-        'for p in "$@"; do '
-        'name=${p##*/}; '
-        'if [ -d "$p" ]; then '
-        '  tp="d"; '
-        '  end_m=$(stat -c "%Y" "$p" "$p/$name.log" "$p/ctp_log_metadata.yaml" "$p/mesdetails.log" 2>/dev/null | sort -nr | head -n 1); '
-        '  res="-"; '
-        '  meta="$p/ctp_log_metadata.yaml"; '
-        '  logf="$p/$name.log"; '
-        '  if [ -f "$meta" ]; then '
-        '    if grep -Eq "FAIL_CODE:|TEST_STATUS:[[:space:]]*(ERROR|STOPPED|FAIL)" "$meta" 2>/dev/null; then res="FAIL"; '
-        '    elif grep -Eq "TEST_STATUS:[[:space:]]*COMPLETED" "$meta" 2>/dev/null; then res="PASS"; '
-        '    elif grep -Eq "TEST_STATUS:[[:space:]]*RUNNING" "$meta" 2>/dev/null; then res="RUN"; fi; '
-        '  fi; '
-        '  if [ "$res" = "-" ] || [ "$res" = "RUN" ]; then '
-        '    if [ -f "$logf" ]; then '
-        '      tail_txt=$(tail -c 262144 "$logf" 2>/dev/null); '
-        '      if printf "%s" "$tail_txt" | grep -Eq "Failure routine duration:|Script .* failed|FAIL_CODE|updated test FAIL"; then res="FAIL"; '
-        '      elif printf "%s" "$tail_txt" | grep -Eq "Script .* passed|updated test PASS successfully|FIS .PUT. PASS"; then res="PASS"; fi; '
-        '    fi; '
-        '  fi; '
-        'else '
-        '  tp="f"; '
-        '  end_m=$(stat -c "%Y" "$p" 2>/dev/null); '
-        '  res="-"; '
-        '  case "$name" in '
-        '    *.zip|*.ZIP) '
-        '      stem="${name%.*}"; '
-        '      if command -v unzip >/dev/null 2>&1; then '
-        '        meta_txt=$(unzip -p "$p" "*/ctp_log_metadata.yaml" "ctp_log_metadata.yaml" 2>/dev/null); '
-        '        if [ -n "$meta_txt" ]; then '
-        '          if printf "%s" "$meta_txt" | grep -Eq "FAIL_CODE:|TEST_STATUS:[[:space:]]*(ERROR|STOPPED|FAIL)"; then res="FAIL"; '
-        '          elif printf "%s" "$meta_txt" | grep -Eq "TEST_STATUS:[[:space:]]*COMPLETED"; then res="PASS"; '
-        '          elif printf "%s" "$meta_txt" | grep -Eq "TEST_STATUS:[[:space:]]*RUNNING"; then res="RUN"; fi; '
-        '        fi; '
-        '        if [ "$res" = "-" ] || [ "$res" = "RUN" ]; then '
-        '          tail_txt=$(unzip -p "$p" "$stem/$stem.log" "$stem.log" 2>/dev/null | tail -c 262144); '
-        '          if [ -n "$tail_txt" ]; then '
-        '            if printf "%s" "$tail_txt" | grep -Eq "Failure routine duration:|Script .* failed|FAIL_CODE|updated test FAIL"; then res="FAIL"; '
-        '            elif printf "%s" "$tail_txt" | grep -Eq "Script .* passed|updated test PASS successfully|FIS .PUT. PASS"; then res="PASS"; fi; '
-        '          fi; '
-        '        fi; '
-        '      else '
-        '        py_bin=$(command -v python3 2>/dev/null || command -v python 2>/dev/null); '
-        '        if [ -n "$py_bin" ]; then '
-        '          res=$("$py_bin" -c "import re,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); ns=z.namelist(); r=\'-\'; m=next((n for n in ns if n==\'ctp_log_metadata.yaml\' or n.endswith(\'/ctp_log_metadata.yaml\')),None); t=z.read(m).decode(\'utf-8\',\'ignore\') if m else \'\'; r=(\'FAIL\' if re.search(r\'FAIL_CODE:|TEST_STATUS:\\s*(ERROR|STOPPED|FAIL)\',t) else (\'PASS\' if re.search(r\'TEST_STATUS:\\s*COMPLETED\',t) else (\'RUN\' if re.search(r\'TEST_STATUS:\\s*RUNNING\',t) else \'-\'))); st=sys.argv[2]; l=next((n for n in ns if n in (st+\'/\'+st+\'.log\',st+\'.log\')),None); f=(z.open(l) if (r in (\'-\',\'RUN\') and l) else None); b=b\'\'; exec(\'while True:\\n c=f.read(65536)\\n if not c: break\\n b=(b+c)[-262144:]\') if f else None; f.close() if f else None; lt=b.decode(\'utf-8\',\'ignore\'); r=(\'FAIL\' if (r in (\'-\',\'RUN\') and re.search(r\'Failure routine duration:|Script .* failed|FAIL_CODE|updated test FAIL\',lt)) else (\'PASS\' if (r in (\'-\',\'RUN\') and re.search(r\'Script .* passed|updated test PASS successfully|FIS .PUT. PASS\',lt)) else r)); print(r)" "$p" "$stem" 2>/dev/null || echo "-"); '
-        '        fi; '
-        '      fi; '
-        '      ;; '
-        '  esac; '
-        'fi; '
-        'printf "%s\\t%s\\t%s\\t%s\\t%s\\n" "$name" "${end_m:-0}" "$tp" "$res" "$p"; '
-        'done'
-    )
     args = [
         "find",
         remote_base_path,
         "-mindepth", "1",
         "-maxdepth", "1",
         "-iname", f"*{serial_number}*",
-        "-exec", "sh", "-c", sh_script, "_", "{}", "+",
+        "-exec", "sh", "-c", _LINUX_INSPECT_ENTRIES_SH, "_", "{}", "+",
     ]
     return " ".join(shlex.quote(arg) for arg in args)
+
+
+def build_linux_recent_command(
+    remote_base_path: str,
+    limit: int = DEFAULT_RECENT_SCAN_LIMIT,
+    stages: Optional[Sequence[str]] = None,
+) -> str:
+    """Build Bridge-safe POSIX command: sort by mtime DESC & head -n <limit> BEFORE inspecting metadata."""
+    safe_limit = clamp_recent_limit(limit)
+    stage_tokens = _sanitize_stage_tokens(stages)
+    find_args = ["find", remote_base_path, "-mindepth", "1", "-maxdepth", "1"]
+    if stage_tokens:
+        find_args.append("(")
+        for idx, tok in enumerate(stage_tokens):
+            if idx > 0:
+                find_args.append("-o")
+            find_args.extend(["-iname", f"*{tok}*"])
+        find_args.append(")")
+    find_args.extend(["-printf", r"%T@\t%p\n"])
+    find_cmd = " ".join(shlex.quote(a) for a in find_args)
+    q_inspect = shlex.quote(_LINUX_INSPECT_ENTRIES_SH)
+    # Only run metadata inspection on the top <safe_limit> newest paths
+    return (
+        f"({find_cmd} 2>/dev/null || true) | sort -nr | head -n {safe_limit} | "
+        f"cut -f2- | tr '\\n' '\\0' | xargs -0 -r sh -c {q_inspect} _"
+    )
+
+
+def build_windows_recent_command(
+    remote_base_path: str,
+    limit: int = DEFAULT_RECENT_SCAN_LIMIT,
+    stages: Optional[Sequence[str]] = None,
+) -> str:
+    """Build Bridge-safe PowerShell command: sort top-level entries DESC & Select -First <limit> BEFORE inspecting."""
+    safe_limit = clamp_recent_limit(limit)
+    stage_tokens = _sanitize_stage_tokens(stages)
+    win_base = remote_base_path.replace("/", "\\").replace("'", "''")
+    stage_filter_ps = ""
+    if stage_tokens:
+        stage_regex = "|".join(re.escape(t) for t in stage_tokens)
+        stage_filter_ps = f"| Where-Object {{ $_.Name -imatch '{stage_regex}' }} "
+    ps_cmd = (
+        f"Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue; "
+        f"Get-ChildItem -LiteralPath '{win_base}' -Force -ErrorAction SilentlyContinue "
+        f"{stage_filter_ps}"
+        f"| Sort-Object LastWriteTime -Descending "
+        f"| Select-Object -First {safe_limit} "
+        f"| ForEach-Object {{ "
+        f"$endT = $_.LastWriteTime; $res = '-'; "
+        f"if ($_.PSIsContainer) {{ "
+        f"  $meta = Join-Path $_.FullName 'ctp_log_metadata.yaml'; "
+        f"  $logf = Join-Path $_.FullName ($_.Name + '.log'); "
+        f"  $mesf = Join-Path $_.FullName 'mesdetails.log'; "
+        f"  foreach ($f in @($meta, $logf, $mesf)) {{ "
+        f"    if (Test-Path -LiteralPath $f) {{ "
+        f"      $ft = (Get-Item -LiteralPath $f).LastWriteTime; "
+        f"      if ($ft -gt $endT) {{ $endT = $ft }} "
+        f"    }} "
+        f"  }}; "
+        f"  if (Test-Path -LiteralPath $meta) {{ "
+        f"    $mc = Get-Content -LiteralPath $meta -Raw -ErrorAction SilentlyContinue; "
+        f"    if ($mc -match 'FAIL_CODE:|TEST_STATUS:\\s*(ERROR|STOPPED|FAIL)') {{ $res = 'FAIL' }} "
+        f"    elseif ($mc -match 'TEST_STATUS:\\s*COMPLETED') {{ $res = 'PASS' }} "
+        f"    elseif ($mc -match 'TEST_STATUS:\\s*RUNNING') {{ $res = 'RUN' }} "
+        f"  }}; "
+        f"  if (($res -eq '-' -or $res -eq 'RUN') -and (Test-Path -LiteralPath $logf)) {{ "
+        f"    $lt = (Get-Content -LiteralPath $logf -Tail 80 -ErrorAction SilentlyContinue) -join \"`n\"; "
+        f"    if ($lt -match 'Failure routine duration:|Script .* failed|FAIL_CODE') {{ $res = 'FAIL' }} "
+        f"    elseif ($lt -match 'Script .* passed|updated test PASS successfully|FIS ''PUT'' PASS') {{ $res = 'PASS' }} "
+        f"  }} "
+        f"}} elseif ($_.Extension -ieq '.zip') {{ "
+        f"  $zf = $null; "
+        f"  try {{ "
+        f"    $zf = [System.IO.Compression.ZipFile]::OpenRead($_.FullName); "
+        f"    $me = $zf.Entries | Where-Object {{ $_.FullName -match '(^|[\\\\/])ctp_log_metadata\\.yaml$' }} | Select-Object -First 1; "
+        f"    if ($me) {{ "
+        f"      $sr = New-Object System.IO.StreamReader($me.Open()); "
+        f"      try {{ $mc = $sr.ReadToEnd() }} finally {{ $sr.Dispose() }}; "
+        f"      if ($mc -match 'FAIL_CODE:|TEST_STATUS:\\s*(ERROR|STOPPED|FAIL)') {{ $res = 'FAIL' }} "
+        f"      elseif ($mc -match 'TEST_STATUS:\\s*COMPLETED') {{ $res = 'PASS' }} "
+        f"      elseif ($mc -match 'TEST_STATUS:\\s*RUNNING') {{ $res = 'RUN' }} "
+        f"    }}; "
+        f"  }} catch {{ }} finally {{ if ($zf) {{ $zf.Dispose() }} }} "
+        f"}}; "
+        f"$t = ([DateTimeOffset]$endT).ToUnixTimeSeconds(); "
+        f"$k = if ($_.PSIsContainer) {{ 'd' }} else {{ 'f' }}; "
+        f"$p = $_.FullName.Replace('\\','/'); "
+        f"Write-Output \"$($_.Name)`t$t`t$k`t$res`t$p\" "
+        f"}}"
+    )
+    b64 = base64.b64encode(ps_cmd.encode("utf-16le")).decode("ascii")
+    return f"powershell -NoProfile -NonInteractive -EncodedCommand {b64}"
 
 
 def build_windows_find_command(remote_base_path: str, serial_number: str) -> str:

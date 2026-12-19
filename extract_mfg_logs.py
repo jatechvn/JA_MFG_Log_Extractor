@@ -49,7 +49,7 @@ from module.reporting import (
 
 APP_NAME = "JA_MFG_Log_Extractor"
 APP_TITLE = "CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS)"
-APP_VERSION = "1.9.2"
+APP_VERSION = "1.9.3"
 APP_BUILD = "0"
 
 # Enable UTF-8 & ANSI escape sequences on Windows console
@@ -256,6 +256,7 @@ def _build_parser():
     )
     parser.add_argument("--ip", required=False, default=None, help="Remote test station IP or 2-octet shorthand (e.g. 116.174, 116182, 172.19.116.174, 172.21.168.241).")
     parser.add_argument("--sn", required=False, default=None, help="Serial number(s) to search on remote test station (comma-separated, e.g. SN1,SN2).")
+    parser.add_argument("--recent", nargs="?", const=10, type=int, required=False, default=None, help="Scan N newest logs on --ip station without requiring --sn (default: 10, max: 30; safe over Bridge).")
     parser.add_argument("--latest", type=int, required=False, default=None, help="Automatically pick the N newest matching logs on remote host (e.g. --latest 1).")
     parser.add_argument("--days", type=float, required=False, default=None, help="Filter remote logs modified within the last N days.")
     parser.add_argument("--remote-path", required=False, default=None, help="Remote base path to scan (default auto-detects /CTP/logs/test/ or D:/).")
@@ -320,8 +321,8 @@ def main():
 
     if args.ip:
         raw_sn = args.sn or args.target_sn
-        if not raw_sn:
-            print(f"{Color.RED}✖ Vui lòng truyền --sn (hoặc --target-sn) khi kết nối tới trạm test --ip {args.ip}.{Color.RESET}")
+        if not raw_sn and args.recent is None:
+            print(f"{Color.RED}✖ Vui lòng truyền --sn (hoặc --recent N để quét log mới nhất) khi kết nối tới trạm test --ip {args.ip}.{Color.RESET}")
             sys.exit(1)
         try:
             results = process_remote_extraction(
@@ -336,6 +337,7 @@ def main():
                 export_csv=not args.list_only, custom_csv_path=args.export_summary_csv,
                 list_only=args.list_only, stages=args.stage, status_filter=args.status,
                 all_logs=args.all_logs, download_only=args.download_only,
+                recent_limit=args.recent,
             )
         except Exception as exc:
             print(f"{Color.RED}✖ Lỗi kết nối/trích xuất từ xa: {exc}{Color.RESET}")

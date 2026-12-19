@@ -22,6 +22,12 @@ from .log_finder import (
     parse_sn_list,
 )
 from .log_io import from_long_path, get_default_reports_dir, to_long_path
+from .remote_commands import (
+    DEFAULT_RECENT_SCAN_LIMIT,
+    MAX_RECENT_SCAN_LIMIT,
+    RECENT_SN_WILDCARD,
+    clamp_recent_limit,
+)
 
 
 def _resolve_downloads_dir() -> str:
@@ -62,6 +68,10 @@ def resolve_remote_filter_config(
     return eff_stages, eff_status, eff_fallback
 
 
+def _is_wildcard_sn(sn_query: str) -> bool:
+    return (sn_query or "").strip().upper() in ("", "*", "RECENT", "ALL")
+
+
 def resolve_target_sns_for_entry(
     entry_name: str,
     sn_query: str,
@@ -69,6 +79,8 @@ def resolve_target_sns_for_entry(
 ) -> List[str]:
     """Select target SN(s) to extract from a matched remote package name."""
     detected_sns = detect_sns_fn(entry_name)
+    if _is_wildcard_sn(sn_query):
+        return list(detected_sns)
     q_up = sn_query.upper()
     target_sns = [d_sn for d_sn in detected_sns if q_up == d_sn.upper() or q_up in d_sn.upper()]
     if not target_sns:
@@ -114,6 +126,44 @@ def search_remote_runs(
     return {"items": per_sn}
 
 
+def search_remote_recent_runs(
+    service,
+    remote_path=None,
+    *,
+    recent_limit: int = DEFAULT_RECENT_SCAN_LIMIT,
+    max_days=None,
+    stages=None,
+    status_filter=None,
+    fallback_if_no_match: bool = True,
+    allow_status_fallback: bool = True,
+) -> Dict[str, Any]:
+    """Phase 1 (IP-only, Bridge-safe): scan only the N newest log packages on the station."""
+    safe_limit = clamp_recent_limit(recent_limit)
+    fetch_limit = min(safe_limit * 2, MAX_RECENT_SCAN_LIMIT) if status_filter else safe_limit
+    entries, found_in_path = service.find_recent_entries(
+        remote_path,
+        limit=fetch_limit,
+        stages=stages,
+        fallback_unfiltered=fallback_if_no_match,
+    )
+    filter_res = apply_smart_log_filter(
+        entries,
+        max_days=max_days,
+        latest_n=safe_limit,
+        stages=stages,
+        status_filter=status_filter,
+        fallback_if_no_match=fallback_if_no_match,
+        allow_status_fallback=allow_status_fallback,
+    )
+    return {
+        "items": [{
+            "sn": RECENT_SN_WILDCARD,
+            "found_in_path": found_in_path,
+            "filter_result": filter_res,
+        }]
+    }
+
+
 def execute_remote_entries(
     service,
     host: str,
@@ -150,8 +200,12 @@ def execute_remote_entries(
             try:
                 saved_path = service.download_entry(entry, dl_dir, selective=False)
                 print(f"   {Color.GREEN}💾 Đã tải về tại: {saved_path}{Color.RESET}")
+                disp_sn = sn_query.upper()
+                if _is_wildcard_sn(sn_query):
+                    det = detect_fn(entry.name)
+                    disp_sn = det[0] if det else entry.name
                 results.append({
-                    "sn": sn_query.upper(),
+                    "sn": disp_sn,
                     "source_target": host,
                     "output_base": str(dl_dir),
                     "unit_type": "DOWNLOAD-ONLY",
@@ -165,8 +219,12 @@ def execute_remote_entries(
                 })
             except Exception as exc:
                 print(f"   {Color.RED}✖ Lỗi khi tải '{entry.name}': {exc}{Color.RESET}")
+                disp_sn = sn_query.upper()
+                if _is_wildcard_sn(sn_query):
+                    det = detect_fn(entry.name)
+                    disp_sn = det[0] if det else entry.name
                 results.append({
-                    "sn": sn_query.upper(),
+                    "sn": disp_sn,
                     "source_target": host,
                     "output_base": str(dl_dir),
                     "unit_type": "DOWNLOAD-ONLY",
@@ -197,6 +255,8 @@ def execute_remote_entries(
                 print(f"   {Color.GREEN}💾 Đã lưu bản .zip gốc tại: {saved_raw_path}{Color.RESET}")
 
             target_sns_to_run = resolve_target_sns_for_entry(entry.name, sn_query, detect_fn)
+            if not target_sns_to_run:
+                target_sns_to_run = detect_fn(str(local_log_path)) or [Path(entry.name).stem or entry.name]
             ts_match = re.search(r"(\d{8}-\d{6})", entry.name)
             ts_suffix = f"_{ts_match.group(1)}" if (len(selected_entries) > 1 and entry_i > 0 and ts_match) else (
                 f"_run{entry_i + 1}" if (len(selected_entries) > 1 and entry_i > 0) else ""
@@ -257,6 +317,7 @@ def process_remote_extraction(
     all_logs=False,
     download_only=False,
     fallback_if_no_match=None,
+    recent_limit=None,
     *,
     read_input,
     show_summary,
@@ -265,9 +326,14 @@ def process_remote_extraction(
     host = expand_ip(raw_ip, ip_prefix=m_config.DEFAULT_IP_PREFIX)
     station_info = get_station_line_info(host, ip_prefix=m_config.DEFAULT_IP_PREFIX)
     station_tag = f" [{station_info['line']} • .{station_info['octet']}]" if station_info else ""
-    sn_list = parse_sn_list(raw_sn)
-    if not sn_list:
-        raise ValueError("Danh sách Serial Number (SN) trống.")
+    is_recent_mode = (recent_limit is not None) and (not str(raw_sn or "").strip())
+    eff_recent_limit = clamp_recent_limit(recent_limit) if recent_limit is not None else DEFAULT_RECENT_SCAN_LIMIT
+    if is_recent_mode:
+        sn_list = [RECENT_SN_WILDCARD]
+    else:
+        sn_list = parse_sn_list(raw_sn)
+        if not sn_list:
+            raise ValueError("Danh sách Serial Number (SN) trống.")
 
     eff_stages, eff_status, eff_fallback = resolve_remote_filter_config(
         stages=stages,
@@ -335,18 +401,31 @@ def process_remote_extraction(
             )
 
         for sn_idx, sn_query in enumerate(sn_list, 1):
-            print(f"\n{Color.BRIGHT_CYAN}🔎 [{sn_idx}/{len(sn_list)}] Đang tìm log cho SN '{sn_query}' trên {host}...{Color.RESET}")
-            search_data = search_remote_runs(
-                service,
-                [sn_query],
-                remote_path,
-                max_days=max_days,
-                latest_n=latest_n,
-                stages=eff_stages,
-                status_filter=eff_status,
-                fallback_if_no_match=eff_fallback,
-                allow_status_fallback=bool(interactive or list_only),
-            )
+            if is_recent_mode:
+                print(f"\n{Color.BRIGHT_CYAN}🔎 Đang quét {eff_recent_limit} log mới nhất trên {host}...{Color.RESET}")
+                search_data = search_remote_recent_runs(
+                    service,
+                    remote_path,
+                    recent_limit=eff_recent_limit,
+                    max_days=max_days,
+                    stages=eff_stages,
+                    status_filter=eff_status,
+                    fallback_if_no_match=eff_fallback,
+                    allow_status_fallback=bool(interactive or list_only),
+                )
+            else:
+                print(f"\n{Color.BRIGHT_CYAN}🔎 [{sn_idx}/{len(sn_list)}] Đang tìm log cho SN '{sn_query}' trên {host}...{Color.RESET}")
+                search_data = search_remote_runs(
+                    service,
+                    [sn_query],
+                    remote_path,
+                    max_days=max_days,
+                    latest_n=latest_n,
+                    stages=eff_stages,
+                    status_filter=eff_status,
+                    fallback_if_no_match=eff_fallback,
+                    allow_status_fallback=bool(interactive or list_only),
+                )
             item = search_data["items"][0]
             found_in_path = item["found_in_path"]
             filter_res = item["filter_result"]

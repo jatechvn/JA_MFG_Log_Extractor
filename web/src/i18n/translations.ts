@@ -112,6 +112,10 @@ const DICT = {
     mesAccountPlaceholder: 'VD: V0912345',
     catalogSearchPlaceholder: 'Tìm PN, alias, family (VD: 0RPC73, P61070, MSA, 5U)...',
     stationTooltipHint: 'Click: chọn | Ctrl+Click: thêm | Shift+Click: tạo dải ~',
+    recentLimitLabel: 'Mới nhất',
+    recentScanBadge: 'log mới nhất / trạm',
+    recentGroupTitle: 'Log mới nhất trên trạm',
+    snBlankRecentPlaceholder: 'Để trống = Quét log mới nhất trên trạm (hoặc nhập SN...)',
   },
   en: {
     brandSub: 'Manufacturing Log Extraction & Verification',
@@ -224,6 +228,10 @@ const DICT = {
     mesAccountPlaceholder: 'e.g. V0912345',
     catalogSearchPlaceholder: 'Search PN, alias, family (e.g. 0RPC73, P61070, MSA, 5U)...',
     stationTooltipHint: 'Click: set | Ctrl+Click: append | Shift+Click: range ~',
+    recentLimitLabel: 'Recent',
+    recentScanBadge: 'latest logs / host',
+    recentGroupTitle: 'Recent Station Logs',
+    snBlankRecentPlaceholder: 'Blank = Scan latest logs on station (or enter SN...)',
   },
   zh: {
     brandSub: '产线日志提取与比对工具',
@@ -336,6 +344,10 @@ const DICT = {
     mesAccountPlaceholder: '例如: V0912345',
     catalogSearchPlaceholder: '搜索 PN、别名、系列 (如 0RPC73, P61070, MSA, 5U)...',
     stationTooltipHint: '单击: 替换 | Ctrl+单击: 追加 | Shift+单击: 范围 ~',
+    recentLimitLabel: '最新',
+    recentScanBadge: '条最新日志 / 工位',
+    recentGroupTitle: '工位最新日志',
+    snBlankRecentPlaceholder: '留空 = 扫描工位最新日志 (或输入 SN...)',
   },
 } as const;
 

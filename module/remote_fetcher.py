@@ -20,13 +20,17 @@ from .exceptions import DownloadError, RemoteCommandError, SshConnectionError
 from .log_finder import RemoteLogEntry
 from .path_utils import normalize_remote_path, safe_mkdir, to_long_path
 from .remote_commands import (
+    DEFAULT_RECENT_SCAN_LIMIT,
     SELECTIVE_SKIP_DIRS,
     SELECTIVE_SKIP_SUFFIXES,
     SELECTIVE_STAGE_STEP_KEYWORDS,
     build_linux_find_command,
     build_linux_precompress_command,
+    build_linux_recent_command,
     build_windows_find_command,
     build_windows_precompress_command,
+    build_windows_recent_command,
+    clamp_recent_limit,
     get_selective_step_keywords,
     infer_result_from_name,
     parse_find_output,
@@ -354,6 +358,75 @@ class SshLogService:
 
         return self._parse_find_output(output, remote_path)
 
+    def find_recent_entries(
+        self,
+        remote_base_path: Optional[str],
+        limit: int = DEFAULT_RECENT_SCAN_LIMIT,
+        stages: Optional[Sequence[str]] = None,
+        candidate_paths: Optional[List[str]] = None,
+        fallback_unfiltered: bool = True,
+    ) -> Tuple[List[RemoteLogEntry], str]:
+        """Scan only the N newest entries on the remote station (sorted & truncated remotely to avoid Bridge overflow)."""
+        if not remote_base_path:
+            remote_base_path = (
+                config.DEFAULT_WIN_REMOTE_BASE_PATH
+                if self.remote_os == "windows"
+                else config.DEFAULT_REMOTE_BASE_PATH
+            )
+        if candidate_paths is None:
+            candidate_paths = (
+                config.WINDOWS_CANDIDATE_PATHS
+                if self.remote_os == "windows"
+                else config.LINUX_CANDIDATE_PATHS
+            )
+
+        safe_limit = clamp_recent_limit(limit)
+        norm_base_path = normalize_remote_path(remote_base_path)
+        paths_to_try = [norm_base_path]
+        for cand in candidate_paths or []:
+            norm_cand = normalize_remote_path(cand)
+            if norm_cand not in paths_to_try:
+                paths_to_try.append(norm_cand)
+
+        stage_passes: List[Optional[Sequence[str]]] = [stages]
+        if stages and fallback_unfiltered:
+            stage_passes.append(None)
+
+        for eff_stages in stage_passes:
+            for p_try in paths_to_try:
+                try:
+                    entries = self._execute_recent_in_path(p_try, safe_limit, eff_stages)
+                    if entries:
+                        return entries, p_try
+                except Exception as exc:
+                    logger.debug("Quét log mới nhất tại '%s' lỗi (%s), thử thư mục kế tiếp...", p_try, exc)
+
+        return [], norm_base_path
+
+    def _execute_recent_in_path(
+        self,
+        remote_path: str,
+        limit: int,
+        stages: Optional[Sequence[str]] = None,
+    ) -> List[RemoteLogEntry]:
+        if self.remote_os == "windows":
+            command = self._build_windows_recent_command(remote_path, limit, stages=stages)
+        else:
+            command = self._build_linux_recent_command(remote_path, limit, stages=stages)
+
+        _, stdout, stderr = self._ssh_client.exec_command(command, timeout=self.timeout)
+        exit_status = stdout.channel.recv_exit_status()
+        output = stdout.read().decode("utf-8", errors="replace")
+        error_output = stderr.read().decode("utf-8", errors="replace").strip()
+
+        if exit_status != 0 and self.remote_os == "linux":
+            raise RemoteCommandError(
+                f"Lệnh liệt kê log mới nhất tại '{remote_path}' trên {self.host} thất bại "
+                f"(exit={exit_status}): {error_output or 'không rõ nguyên nhân'}"
+            )
+
+        return self._parse_find_output(output, remote_path)
+
     def fetch_selective_log_to_temp(
         self,
         entry: RemoteLogEntry,
@@ -583,6 +656,22 @@ class SshLogService:
     @staticmethod
     def _build_windows_find_command(remote_base_path: str, serial_number: str) -> str:
         return build_windows_find_command(remote_base_path, serial_number)
+
+    @staticmethod
+    def _build_linux_recent_command(
+        remote_base_path: str,
+        limit: int = DEFAULT_RECENT_SCAN_LIMIT,
+        stages: Optional[Sequence[str]] = None,
+    ) -> str:
+        return build_linux_recent_command(remote_base_path, limit=limit, stages=stages)
+
+    @staticmethod
+    def _build_windows_recent_command(
+        remote_base_path: str,
+        limit: int = DEFAULT_RECENT_SCAN_LIMIT,
+        stages: Optional[Sequence[str]] = None,
+    ) -> str:
+        return build_windows_recent_command(remote_base_path, limit=limit, stages=stages)
 
     @staticmethod
     def _infer_result_from_name(name: str) -> str:

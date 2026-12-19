@@ -19,11 +19,14 @@ const REMOTE_PREFS_KEY = 'ja_remote_prefs_v1';
 const REMOTE_RESULTS_KEY = 'ja_remote_results_v1';
 const MAX_SESSION_JSON_BYTES = 512 * 1024;
 
+const RECENT_LIMIT_OPTIONS = [5, 10, 15, 20, 30] as const;
+
 interface RemotePrefs {
   stagePreset: 'default' | 'all';
   statusFilter: 'pass' | 'fail' | 'all';
   diagnose: boolean;
   keepZip: boolean;
+  recentLimit: number;
 }
 
 function loadRemotePrefs(): RemotePrefs {
@@ -32,16 +35,19 @@ function loadRemotePrefs(): RemotePrefs {
     statusFilter: 'pass',
     diagnose: false,
     keepZip: false,
+    recentLimit: 10,
   };
   try {
     const raw = localStorage.getItem(REMOTE_PREFS_KEY);
     if (!raw) return fallback;
     const p = JSON.parse(raw);
+    const parsedLimit = Number(p?.recentLimit);
     return {
       stagePreset: p?.stagePreset === 'all' ? 'all' : 'default',
       statusFilter: p?.statusFilter === 'fail' || p?.statusFilter === 'all' ? p.statusFilter : 'pass',
       diagnose: Boolean(p?.diagnose),
       keepZip: Boolean(p?.keepZip),
+      recentLimit: RECENT_LIMIT_OPTIONS.includes(parsedLimit as any) ? parsedLimit : 10,
     };
   } catch {
     return fallback;
@@ -102,6 +108,7 @@ export function RemoteTab({
   const [statusFilter, setStatusFilter] = useState<'pass' | 'fail' | 'all'>(initPrefs.statusFilter);
   const [diagnose, setDiagnose] = useState(initPrefs.diagnose);
   const [keepZip, setKeepZip] = useState(initPrefs.keepZip);
+  const [recentLimit, setRecentLimit] = useState(initPrefs.recentLimit);
   const [showHidden, setShowHidden] = useState(false);
 
   const [batchRes, setBatchRes] = useState<RemoteBatchSearchResponse | null>(initSavedRes.batchRes);
@@ -174,12 +181,12 @@ export function RemoteTab({
     try {
       localStorage.setItem(
         REMOTE_PREFS_KEY,
-        JSON.stringify({ stagePreset, statusFilter, diagnose, keepZip }),
+        JSON.stringify({ stagePreset, statusFilter, diagnose, keepZip, recentLimit }),
       );
     } catch {
       // ignore storage errors
     }
-  }, [stagePreset, statusFilter, diagnose, keepZip]);
+  }, [stagePreset, statusFilter, diagnose, keepZip, recentLimit]);
 
   useEffect(() => {
     try {
@@ -441,6 +448,7 @@ export function RemoteTab({
         status_filter: statusFilter === 'all' ? 'all' : statusFilter,
         all_logs: stagePreset === 'all' && statusFilter === 'all',
         diagnose,
+        recent_limit: recentLimit,
       });
       setJobId(job_id);
       subscribeJobEvents(
@@ -714,16 +722,24 @@ export function RemoteTab({
                       value={row.sn}
                       onFocus={() => onChangeActiveRowId(row.id)}
                       onChange={(e) => updateRow(row.id, { sn: e.target.value })}
-                      placeholder={t(lang, 'snRangePlaceholder')}
+                      placeholder={
+                        row.ip.trim()
+                          ? t(lang, 'snBlankRecentPlaceholder')
+                          : t(lang, 'snRangePlaceholder')
+                      }
                       onKeyDown={(e) => e.key === 'Enter' && void handleSearch()}
                     />
-                    {row.sn.trim() && (
+                    {row.sn.trim() ? (
                       <div className={`target-preview-line ${rp?.snPrev.error ? 'err' : ''}`}>
                         {rp?.snPrev.error
                           ? rp.snPrev.error
                           : `${rp?.snPrev.sns.length || 0} SN: ${(rp?.snPrev.sns || []).slice(0, 4).join(', ')}${(rp?.snPrev.sns.length || 0) > 4 ? ' ...' : ''}`}
                       </div>
-                    )}
+                    ) : row.ip.trim() ? (
+                      <div className="target-preview-line" style={{ color: 'var(--accent, #2563eb)' }}>
+                        {`Recent Scan: ${recentLimit} ${t(lang, 'recentScanBadge')}`}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="target-row-btns">
@@ -781,6 +797,19 @@ export function RemoteTab({
                 <option value="pass">PASS</option>
                 <option value="fail">FAIL</option>
                 <option value="all">ALL Status</option>
+              </select>
+              <select
+                className="select mono"
+                style={{ width: 'auto', padding: '4px 8px', fontSize: '0.78rem' }}
+                value={recentLimit}
+                title={`${t(lang, 'recentLimitLabel')}: ${recentLimit} ${t(lang, 'recentScanBadge')}`}
+                onChange={(e) => setRecentLimit(Number(e.target.value) || 10)}
+              >
+                {RECENT_LIMIT_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    {`${t(lang, 'recentLimitLabel')}: ${n}`}
+                  </option>
+                ))}
               </select>
               <label className="row muted" style={{ cursor: 'pointer', gap: 4 }}>
                 <input type="checkbox" checked={diagnose} onChange={(e) => setDiagnose(e.target.checked)} />
@@ -921,7 +950,13 @@ export function RemoteTab({
                       <div key={`${blk.host}-${item.sn}`} className="stack" style={{ gap: 5 }}>
                         <div className="row-between">
                           <div className="row" style={{ flexWrap: 'wrap' }}>
-                            <strong className="mono" style={{ fontSize: '0.84rem' }}>{item.sn}</strong>
+                            {item.sn === '*' ? (
+                              <span className="pill pill-info" style={{ fontSize: '0.74rem' }}>
+                                {t(lang, 'recentGroupTitle')} ({list.length})
+                              </span>
+                            ) : (
+                              <strong className="mono" style={{ fontSize: '0.84rem' }}>{item.sn}</strong>
+                            )}
                             {mesInfo && mesInfo.test_host && (
                               <span
                                 className={`pill ${mesInfo.latest_other_note ? 'pill-warn' : 'pill-info'} mono`}

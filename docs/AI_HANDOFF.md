@@ -667,6 +667,17 @@
   - Thêm nút tải nhanh `[⬇]` cạnh từng kết quả và nút **`Download All (.zip)`** cùng dòng tiêu đề trên cả 3 tab `RemoteTab`, `FleetTab`, `LocalBatchTab`.
 - **Verification**: `py_compile` pass; `npm run build` pass (`434ms`); `tests.test_web_api` **16/16 OK** (gồm test tải đơn/batch ZIP & chặn dotfile/traversal 403).
 
+## Bridge-Safe IP-Only Recent Log Scan — 2026-12-19
+
+- **Backend & CLI (`module/remote_commands.py`, `module/remote_fetcher.py`, `module/remote_workflow.py`, `module/web_handlers_work.py`, `extract_mfg_logs.py`)**:
+  - Thêm `build_linux_recent_command()` (`find ... -printf '%T@\t%p\n' | sort -nr | head -n <limit> | ... | xargs -0 -r sh -c ...`) và `build_windows_recent_command()` (`Sort-Object LastWriteTime -Descending | Select-Object -First <limit>`): cắt số lượng ngay trên máy trạm **trước khi** đọc metadata PASS/FAIL/RUN để tránh tràn Jump-Host Bridge.
+  - Giới hạn an toàn: mặc định `10` log mới nhất / trạm (`5/10/15/20/30`, trần cứng `30`), tối đa `10` trạm / lượt khi để trống SN (vượt → HTTP 400), và `max_workers <= 4` khi đi qua Bridge.
+  - Thêm `find_recent_entries()`, `search_remote_recent_runs()`, hỗ trợ tự tách SN thật từ tên gói log / nội dung log khi `sn_query="*"` ở cả Extract và Download Raw ZIP.
+  - Bổ sung cờ CLI `--recent [N]` (mặc định `10`).
+- **Frontend (`web/src/ui/RemoteTab.tsx`, `web/src/i18n/translations.ts`, `web/src/services/api.ts`)**:
+  - Cho phép để trống ô SN khi đã nhập IP (hiện gợi ý `Recent Scan: N log mới nhất / trạm`), thêm dropdown `Recent: 5/10/15/20/30` (lưu `localStorage`), hiển thị badge `Recent Station Logs (N)`, tự tick **1 log mới nhất**.
+- **Verification**: `py_compile` pass; `python -B -m unittest discover -s tests` → **183/183 OK** (`38.381s`, gồm `tests/test_remote_recent_scan.py` và `test_remote_batch_search_ip_only_recent_and_bridge_guard`); `cd web && npm run build` pass (`424ms`); `extract_mfg_logs.py --help` xác nhận cờ `--recent`.
+
 ## Release v1.9.1 — 2026-12-19
 
 - **Phát hành v1.9.1 tích hợp CloudMES Login & Tự động Tra IP Máy Test (`--mes-auto`, `--mes-login-browser`)**:
@@ -683,3 +694,11 @@
 - **Bộ Kiểm Thử Toàn Diện**: 176 unit tests đạt 100% pass, `npm run build` (`web/`) sạch, `compileall` sạch, CLI help smoke test pass.
 - **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.9.2_Windows_x64.zip`, cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập vượt qua hoàn toàn.
 - **Tài liệu & Đồng bộ**: Đồng bộ `v1.9.2` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `web/package.json`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình `config.json` và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.
+
+## Release v1.9.3 — 2026-12-19
+
+- **Phát hành v1.9.3 — Quét log mới nhất chỉ cần IP (Bridge-Safe Recent Log Scan, `--recent [N]`)**:
+  - Đồng bộ [module/remote_commands.py](../module/remote_commands.py), [module/remote_fetcher.py](../module/remote_fetcher.py), [module/remote_workflow.py](../module/remote_workflow.py), [module/web_handlers_work.py](../module/web_handlers_work.py), [extract_mfg_logs.py](../extract_mfg_logs.py) và Web UI ([RemoteTab.tsx](../web/src/ui/RemoteTab.tsx), [translations.ts](../web/src/i18n/translations.ts), [api.ts](../web/src/services/api.ts)).
+- **Bộ Kiểm Thử Toàn Diện**: 183 unit tests đạt 100% pass (`38.314s`), `npm run build` (`web/`) sạch (`441ms`), `compileall` sạch, CLI `--help` pass (hiển thị `--recent [RECENT]`).
+- **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.9.3_Windows_x64.zip` (`29,590,682` bytes, SHA-256 `31035a9bcf439dcdcbbe16eda2a0a87eaeb27f97a0e9996f89e8b841273eb748`), cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`.
+- **Tài liệu & Đồng bộ**: Đồng bộ `v1.9.3` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `web/package.json`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình `config.json` và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.

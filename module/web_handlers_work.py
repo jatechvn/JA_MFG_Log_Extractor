@@ -18,6 +18,12 @@ from .ip_utils import expand_ip, expand_ip_list, get_station_line_info
 from .log_finder import RemoteLogEntry, parse_sn_list
 from .log_io import get_default_downloads_dir, get_default_reports_dir
 from .mes_client import MesSessionManager
+from .remote_commands import (
+    DEFAULT_RECENT_SCAN_LIMIT,
+    MAX_IP_ONLY_HOSTS,
+    RECENT_SN_WILDCARD,
+    clamp_recent_limit,
+)
 from .reporting import compare_with_golden_sample_structured, export_cycle_time_summary_csv
 from .smart_actions import RecentHistoryManager, export_retry_csv
 from .web_jobs import JobManager
@@ -271,7 +277,9 @@ def handle_remote_search(body: Dict[str, Any]) -> Dict[str, Any]:
     raw_sn = str(body.get("sn", "") or "").strip()
     if not raw_ip:
         raise ValueError("Vui lòng chọn hoặc nhập IP trạm test.")
-    sn_list = parse_sn_list(raw_sn)
+    recent_limit = clamp_recent_limit(body.get("recent_limit"), default=DEFAULT_RECENT_SCAN_LIMIT)
+    is_recent_only = not raw_sn
+    sn_list = [RECENT_SN_WILDCARD] if is_recent_only else parse_sn_list(raw_sn)
     if not sn_list:
         raise ValueError("Vui lòng nhập ít nhất 1 Serial Number (SN).")
 
@@ -298,17 +306,29 @@ def handle_remote_search(body: Dict[str, Any]) -> Dict[str, Any]:
     )
     svc.connect()
     try:
-        search_res = m_remote_wf.search_remote_runs(
-            svc,
-            sn_list,
-            body.get("remote_path") or None,
-            max_days=body.get("max_days"),
-            latest_n=body.get("latest_n"),
-            stages=eff_stages,
-            status_filter=eff_status,
-            fallback_if_no_match=eff_fallback,
-            allow_status_fallback=True,
-        )
+        if is_recent_only:
+            search_res = m_remote_wf.search_remote_recent_runs(
+                svc,
+                body.get("remote_path") or None,
+                recent_limit=recent_limit,
+                max_days=body.get("max_days"),
+                stages=eff_stages,
+                status_filter=eff_status,
+                fallback_if_no_match=eff_fallback,
+                allow_status_fallback=True,
+            )
+        else:
+            search_res = m_remote_wf.search_remote_runs(
+                svc,
+                sn_list,
+                body.get("remote_path") or None,
+                max_days=body.get("max_days"),
+                latest_n=body.get("latest_n"),
+                stages=eff_stages,
+                status_filter=eff_status,
+                fallback_if_no_match=eff_fallback,
+                allow_status_fallback=True,
+            )
         remote_os = svc.remote_os
     finally:
         svc.disconnect()
@@ -321,6 +341,7 @@ def handle_remote_search(body: Dict[str, Any]) -> Dict[str, Any]:
         "station": station_info,
         "applied_stages": list(eff_stages) if eff_stages else [],
         "applied_status": eff_status or "ALL",
+        "recent_limit": recent_limit,
         "items": _serialize_search_items(search_res),
     }
 
@@ -334,7 +355,9 @@ def handle_remote_batch_search(
     if not isinstance(raw_targets, list) or not raw_targets:
         raw_targets = [{"row_id": "row-1", "ip": body.get("ip", ""), "sn": body.get("sn", "")}]
 
-    host_plan: Dict[str, Dict[str, List[str]]] = {}
+    recent_limit = clamp_recent_limit(body.get("recent_limit"), default=DEFAULT_RECENT_SCAN_LIMIT)
+    host_plan: Dict[str, Dict[str, Any]] = {}
+    ip_only_hosts = set()
     mes_pending_rows: List[Dict[str, Any]] = []
     for idx, row in enumerate(raw_targets, start=1):
         if not isinstance(row, dict):
@@ -344,8 +367,15 @@ def handle_remote_batch_search(
         raw_sn = str(row.get("sn", "") or "").strip()
         if not raw_ip and not raw_sn:
             continue
-        if not raw_sn:
-            raise ValueError(f"Hàng #{idx}: vui lòng nhập Serial Number (SN).")
+        if raw_ip and not raw_sn:
+            ips = expand_ip_list(raw_ip, ip_prefix=m_config.DEFAULT_IP_PREFIX)
+            for host in ips:
+                ip_only_hosts.add(host)
+                bucket = host_plan.setdefault(host, {"sns": [], "row_ids": [], "recent_only": False})
+                bucket["recent_only"] = True
+                if row_id not in bucket["row_ids"]:
+                    bucket["row_ids"].append(row_id)
+            continue
         sns = parse_sn_list(raw_sn)
         if not sns:
             raise ValueError(f"Hàng #{idx}: không có Serial Number hợp lệ.")
@@ -354,15 +384,21 @@ def handle_remote_batch_search(
             continue
         ips = expand_ip_list(raw_ip, ip_prefix=m_config.DEFAULT_IP_PREFIX)
         for host in ips:
-            bucket = host_plan.setdefault(host, {"sns": [], "row_ids": []})
+            bucket = host_plan.setdefault(host, {"sns": [], "row_ids": [], "recent_only": False})
             if row_id not in bucket["row_ids"]:
                 bucket["row_ids"].append(row_id)
             for sn_tok in sns:
                 if sn_tok not in bucket["sns"]:
                     bucket["sns"].append(sn_tok)
 
+    if len(ip_only_hosts) > MAX_IP_ONLY_HOSTS:
+        raise ValueError(
+            f"Chế độ chỉ nhập IP (trống SN) giới hạn tối đa {MAX_IP_ONLY_HOSTS} trạm/lượt để tránh tràn Bridge. "
+            f"Hãy thu hẹp dải IP hoặc nhập SN."
+        )
+
     if not host_plan and not mes_pending_rows:
-        raise ValueError("Vui lòng nhập ít nhất 1 cặp IP và Serial Number.")
+        raise ValueError("Vui lòng nhập ít nhất 1 IP (quét log mới nhất) hoặc cặp IP – Serial Number.")
 
     if mes_pending_rows:
         if mes_manager is None or not mes_manager.ensure_authenticated():
@@ -419,7 +455,7 @@ def handle_remote_batch_search(
                 rids = sn_to_row_ids.get(sn_tok, [])
                 if item.get("ok") and item.get("ip"):
                     resolved_ip = str(item["ip"]).strip()
-                    bucket = host_plan.setdefault(resolved_ip, {"sns": [], "row_ids": []})
+                    bucket = host_plan.setdefault(resolved_ip, {"sns": [], "row_ids": [], "recent_only": False})
                     for rid in rids:
                         if rid not in bucket["row_ids"]:
                             bucket["row_ids"].append(rid)
@@ -476,17 +512,28 @@ def handle_remote_batch_search(
             )
             try:
                 svc.connect()
-                search_res = m_remote_wf.search_remote_runs(
-                    svc, plan["sns"], body.get("remote_path") or None,
-                    max_days=body.get("max_days"), latest_n=body.get("latest_n"),
-                    stages=eff_stages, status_filter=eff_status,
-                    fallback_if_no_match=eff_fallback, allow_status_fallback=True,
-                )
+                merged_items: List[Dict[str, Any]] = []
+                if plan["sns"]:
+                    search_res = m_remote_wf.search_remote_runs(
+                        svc, plan["sns"], body.get("remote_path") or None,
+                        max_days=body.get("max_days"), latest_n=body.get("latest_n"),
+                        stages=eff_stages, status_filter=eff_status,
+                        fallback_if_no_match=eff_fallback, allow_status_fallback=True,
+                    )
+                    merged_items.extend(_serialize_search_items(search_res))
+                if plan.get("recent_only"):
+                    recent_res = m_remote_wf.search_remote_recent_runs(
+                        svc, body.get("remote_path") or None,
+                        recent_limit=recent_limit, max_days=body.get("max_days"),
+                        stages=eff_stages, status_filter=eff_status,
+                        fallback_if_no_match=eff_fallback, allow_status_fallback=True,
+                    )
+                    merged_items.extend(_serialize_search_items(recent_res))
                 return {
                     "host": host, "port": port, "row_ids": plan["row_ids"],
                     "remote_os": svc.remote_os, "used_bridge": use_bridge,
                     "station": station_info, "mes_info": mes_info, "error": "",
-                    "items": _serialize_search_items(search_res),
+                    "items": merged_items,
                 }
             except Exception as exc:
                 return {
@@ -502,7 +549,9 @@ def handle_remote_batch_search(
                     pass
 
         try:
-            max_workers = max(1, min(8, len(host_list)))
+            # Cap parallel SSH channels at 4 when tunneling through Jump-Host Bridge
+            max_cap = 4 if use_bridge else 8
+            max_workers = max(1, min(max_cap, len(host_list)))
             with ThreadPoolExecutor(max_workers=max_workers) as executor:
                 future_map = {executor.submit(_search_one, h): h for h in host_list}
                 for fut in as_completed(future_map):
@@ -535,6 +584,7 @@ def handle_remote_batch_search(
             "failed_hosts": len(ordered) - ok_hosts,
             "applied_stages": list(eff_stages) if eff_stages else [],
             "applied_status": eff_status or "ALL",
+            "recent_limit": recent_limit,
             "hosts": ordered,
             "mes_errors": mes_errors,
         }

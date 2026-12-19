@@ -141,6 +141,7 @@ export interface RemoteBatchSearchResponse {
   failed_hosts: number;
   applied_stages: string[];
   applied_status: string;
+  recent_limit?: number;
   hosts: RemoteHostSearchBlock[];
   mes_errors?: MesErrorItem[];
 }

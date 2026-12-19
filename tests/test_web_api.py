@@ -712,6 +712,50 @@ class WebBackendApiTests(unittest.TestCase):
             self.assertEqual(mock_ext.call_args.kwargs["raw_ip"], "172.19.116.188")
             self.assertEqual(mock_ext.call_args.kwargs["raw_sn"], "SN1,SN2")
 
+    def test_remote_batch_search_ip_only_recent_and_bridge_guard(self):
+        class _RecentFakeSsh(_FakeSshService):
+            def find_recent_entries(self, _remote_path, limit=10, stages=None, **_kwargs):
+                now = time.time()
+                return [
+                    RemoteLogEntry(
+                        name=f"rbod_fin2_test_uut0_P61070-001_SNRECENT{i}_20261219-10000{i}",
+                        remote_path=f"/CTP/logs/test/rbod_fin2_SNRECENT{i}",
+                        mtime_epoch=now - i * 30,
+                        entry_type="dir",
+                        test_result="PASS",
+                    )
+                    for i in range(limit)
+                ], "/CTP/logs/test"
+
+        # 1) Too many hosts with blank SN must be blocked (HTTP 400) to avoid Bridge overflow
+        st_blk, blk_data = _http_json(
+            f"{self.base_url}/api/remote/batch-search",
+            method="POST",
+            body={"targets": [{"row_id": "r1", "ip": "172 ~ 190", "sn": ""}], "recent_limit": 10},
+        )
+        self.assertEqual(st_blk, 400)
+        self.assertIn("Bridge", blk_data["error"])
+
+        # 2) Valid single host IP-only scan returns up to recent_limit newest entries with sn == "*"
+        with patch("module.remote_fetcher.SshLogService", _RecentFakeSsh), patch(
+            "module.fleet_engine._resolve_fleet_bridge_mode", return_value=True
+        ):
+            st, start = _http_json(
+                f"{self.base_url}/api/remote/batch-search",
+                method="POST",
+                body={"targets": [{"row_id": "r1", "ip": "188", "sn": ""}], "recent_limit": 5},
+            )
+            self.assertEqual(st, 202)
+            events = _read_sse_events(f"{self.base_url}/api/jobs/{start['job_id']}/events")
+            done_ev = next(payload for ev_type, payload in events if ev_type == "done")
+            self.assertEqual(done_ev["data"]["status"], "completed")
+            res = done_ev["data"]["result"]
+            self.assertEqual(res["recent_limit"], 5)
+            self.assertEqual(res["total_hosts"], 1)
+            item = res["hosts"][0]["items"][0]
+            self.assertEqual(item["sn"], "*")
+            self.assertEqual(len(item["entries"]), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

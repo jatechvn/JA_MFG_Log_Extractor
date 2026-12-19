@@ -1,6 +1,13 @@
-# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.9.2
+# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.9.3
 
 Tài liệu hướng dẫn chi tiết các thao tác vận hành, cấu hình kết nối từ xa (Indirect Bridge) và sử dụng công cụ **JA_MFG_Log_Extractor** dành cho kỹ sư kiểm thử (TE), kỹ sư sản xuất (PE), kỹ sư phân tích lỗi (FA) và nhân viên vận hành trạm test.
+
+### Thao tác mới trong v1.9.3
+
+- **Quét log mới nhất chỉ cần IP (Bridge-Safe Recent Log Scan, `--recent [N]`)**:
+  - Cho phép để trống ô SN khi đã nhập IP trên **RemoteTab** (chọn số lượng qua dropdown `Recent: 5/10/15/20/30`, mặc định `10`, lưu `localStorage`) hoặc chạy CLI với `--recent [N]`.
+  - Lọc và cắt số lượng log ngay trên máy trạm trước khi đọc metadata PASS/FAIL/RUN để tránh tràn Jump-Host Bridge; giới hạn an toàn tối đa `10` trạm / lượt khi để trống SN và `max_workers <= 4` qua Bridge.
+  - Hiển thị badge `Recent Station Logs (N)`, tự tick **1 log mới nhất**, và tự tách SN thật từ tên gói / nội dung log khi `sn_query="*"` ở cả Extract và Download Raw ZIP.
 
 ### Thao tác mới trong v1.9.2
 
