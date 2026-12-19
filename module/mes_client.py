@@ -194,14 +194,36 @@ def _safe_int(val: Any) -> int:
     return int(m.group(0)) if m else 0
 
 
-def _record_sort_key(rec: Dict[str, Any]) -> Tuple[str, str, str, str, int]:
-    return (
-        _normalize_ts(rec.get("testEndDate") or rec.get("endTime")),
-        _normalize_ts(rec.get("testDate")),
-        _normalize_ts(rec.get("testStartDate") or rec.get("startTime")),
-        _normalize_ts(rec.get("lastEditedDt") or rec.get("createdDt") or rec.get("operateDt")),
-        _safe_int(rec.get("testNo")),
-    )
+_TS_FIELDS_PRIORITY = (
+    "testEndDate",
+    "endTime",
+    "testDate",
+    "testStartDate",
+    "startTime",
+    "lastEditedDt",
+    "operateDt",
+    "createdDt",
+)
+
+
+def _extract_effective_ts(rec: Dict[str, Any]) -> Tuple[str, str]:
+    """Return (normalized_14_digits, raw_display_str) from the first valid timestamp field."""
+    for field in _TS_FIELDS_PRIORITY:
+        raw = str(rec.get(field) or "").strip()
+        if not raw:
+            continue
+        norm = _normalize_ts(raw)
+        if len(norm) >= 8 and norm.isdigit():
+            return norm, raw
+    return "", ""
+
+
+def _record_sort_key(rec: Dict[str, Any]) -> Tuple[str, int, str, int]:
+    """Single effective timestamp so a newer start-only run always outranks an older ended run."""
+    eff_ts, _ = _extract_effective_ts(rec)
+    has_end = 1 if _normalize_ts(rec.get("testEndDate") or rec.get("endTime")) else 0
+    start_ts = _normalize_ts(rec.get("testStartDate") or rec.get("startTime"))
+    return (eff_ts, has_end, start_ts, _safe_int(rec.get("testNo")))
 
 
 def _extract_record_list(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -272,9 +294,9 @@ def _select_best_test_record(
     prefer_status: Optional[str] = "pass",
     prefer_stages: Optional[List[str]] = None,
     ip_prefix: Optional[str] = None,
-) -> Tuple[Optional[Dict[str, Any]], str, Optional[str], str, List[Dict[str, str]]]:
+) -> Tuple[Optional[Dict[str, Any]], str, Optional[str], str, List[Dict[str, str]], str, str]:
     """Select best matching MES test record (prioritizes latest PASS matching stage)."""
-    enriched: List[Tuple[Tuple[str, str, str, str, int], Dict[str, Any], str, str]] = []
+    enriched: List[Tuple[Tuple[str, int, str, int], Dict[str, Any], str, str]] = []
     for rec in records:
         raw_host, ip = _extract_host_and_ip(rec, ip_prefix)
         if not ip:
@@ -282,7 +304,7 @@ def _select_best_test_record(
         enriched.append((_record_sort_key(rec), rec, raw_host, ip))
 
     if not enriched:
-        return None, "", None, "", []
+        return None, "", None, "", [], "", ""
 
     enriched.sort(key=lambda t: t[0], reverse=True)
 
@@ -292,18 +314,20 @@ def _select_best_test_record(
         if ip in seen_ips:
             continue
         seen_ips.add(ip)
+        _, eff_disp = _extract_effective_ts(rec)
         candidates.append({
             "test_host": raw_host,
             "ip": ip,
             "process_code": str(rec.get("processCode") or rec.get("currentProcessCode") or "").strip(),
             "test_result": str(rec.get("testResult") or rec.get("result") or "").strip().upper(),
-            "test_end_date": str(rec.get("testEndDate") or rec.get("testDate") or rec.get("operateDt") or "").strip(),
+            "test_end_date": eff_disp,
         })
         if len(candidates) >= 3:
             break
 
     want_status = (prefer_status or "pass").strip().lower()
     stage_tokens = _build_stage_tokens(prefer_stages)
+    stage_label = "/".join(prefer_stages) if (prefer_stages and stage_tokens) else ""
 
     def _status_ok(rec: Dict[str, Any]) -> bool:
         res = str(rec.get("testResult") or rec.get("result") or "").strip()
@@ -315,47 +339,91 @@ def _select_best_test_record(
             return _is_fail_result(res)
         return res.upper() == want_status.upper()
 
+    def _build_latest_other_note(chosen_rec: Dict[str, Any], chosen_ip: str) -> str:
+        _, newest_rec, newest_host, newest_ip = enriched[0]
+        if newest_rec is chosen_rec:
+            return ""
+        _, newest_disp = _extract_effective_ts(newest_rec)
+        newest_res = str(newest_rec.get("testResult") or newest_rec.get("result") or "").strip().upper() or "N/A"
+        newest_proc = str(newest_rec.get("processCode") or newest_rec.get("currentProcessCode") or "").strip() or "N/A"
+        chosen_res = str(chosen_rec.get("testResult") or chosen_rec.get("result") or "").strip().upper() or "N/A"
+        if newest_ip == chosen_ip and newest_res == chosen_res:
+            return ""
+        when_part = f" lúc {newest_disp}" if newest_disp else ""
+        return f"Có bản ghi mới hơn{when_part} ({newest_res} / {newest_proc} tại {newest_host})"
+
+    chosen_rec: Optional[Dict[str, Any]] = None
+    chosen_host = ""
+    chosen_ip = ""
+    note = ""
+    matched_criteria = ""
+
     # Tier 1: matching desired status AND preferred stage (newest first)
     if stage_tokens and want_status != "all":
         for _, rec, raw_host, ip in enriched:
             if _status_ok(rec) and _matches_stage(rec, stage_tokens):
-                return rec, raw_host, ip, "", candidates
+                chosen_rec, chosen_host, chosen_ip = rec, raw_host, ip
+                matched_criteria = f"{want_status.upper()} mới nhất ({stage_label})"
+                break
 
     # Tier 2: matching desired status on any stage (newest first)
-    if want_status != "all":
+    if chosen_rec is None and want_status != "all":
         for _, rec, raw_host, ip in enriched:
             if _status_ok(rec):
-                note = ""
+                chosen_rec, chosen_host, chosen_ip = rec, raw_host, ip
+                proc = str(rec.get("processCode") or rec.get("currentProcessCode") or "").strip()
+                matched_criteria = f"{want_status.upper()} mới nhất"
                 if stage_tokens:
-                    proc = str(rec.get("processCode") or rec.get("currentProcessCode") or "").strip()
                     note = f"Ưu tiên {want_status.upper()} mới nhất (stage: {proc or 'N/A'})"
-                return rec, raw_host, ip, note, candidates
+                break
 
     # Tier 1b: if want_status == 'all' and stage_tokens set, prefer preferred stage newest
-    if stage_tokens and want_status == "all":
+    if chosen_rec is None and stage_tokens and want_status == "all":
         for _, rec, raw_host, ip in enriched:
             if _matches_stage(rec, stage_tokens):
-                return rec, raw_host, ip, "", candidates
+                chosen_rec, chosen_host, chosen_ip = rec, raw_host, ip
+                matched_criteria = f"Mới nhất ({stage_label})"
+                break
 
     # Tier 3: newest record with any valid IP
-    _, rec, raw_host, ip = enriched[0]
-    fallback_note = ""
-    if want_status == "pass":
-        got_res = str(rec.get("testResult") or rec.get("result") or "").strip().upper() or "N/A"
-        fallback_note = f"Không có bản ghi PASS; tạm dùng bản ghi mới nhất ({got_res})."
-    elif want_status == "fail":
-        got_res = str(rec.get("testResult") or rec.get("result") or "").strip().upper() or "N/A"
-        fallback_note = f"Không có bản ghi FAIL; tạm dùng bản ghi mới nhất ({got_res})."
-    return rec, raw_host, ip, fallback_note, candidates
+    if chosen_rec is None:
+        _, chosen_rec, chosen_host, chosen_ip = enriched[0]
+        got_res = str(chosen_rec.get("testResult") or chosen_rec.get("result") or "").strip().upper() or "N/A"
+        if want_status == "pass":
+            note = f"Không có bản ghi PASS; tạm dùng bản ghi mới nhất ({got_res})."
+            matched_criteria = f"Fallback mới nhất ({got_res})"
+        elif want_status == "fail":
+            note = f"Không có bản ghi FAIL; tạm dùng bản ghi mới nhất ({got_res})."
+            matched_criteria = f"Fallback mới nhất ({got_res})"
+        else:
+            matched_criteria = "Mới nhất (ALL)"
+
+    latest_other_note = _build_latest_other_note(chosen_rec, chosen_ip)
+    return chosen_rec, chosen_host, chosen_ip, note, candidates, matched_criteria, latest_other_note
 
 
 def _default_ssl_context() -> ssl.SSLContext:
-    ctx = ssl.create_default_context()
-    # Internal corporate MES certificates on factory networks may be self-signed
-    if os.environ.get("JA_MES_STRICT_SSL", "").strip() != "1":
+    ca_bundle = os.environ.get("JA_MES_CA_BUNDLE", "").strip()
+    if ca_bundle and os.path.isfile(ca_bundle):
+        ctx = ssl.create_default_context(cafile=ca_bundle)
+    else:
+        ctx = ssl.create_default_context()
+    # Chỉ tắt xác thực TLS khi người dùng chủ động bật opt-in cho môi trường nội bộ đặc biệt
+    if os.environ.get("JA_MES_INSECURE_SSL", "").strip() == "1":
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
     return ctx
+
+
+def _default_mes_session_path() -> Path:
+    local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+    if local_app_data:
+        return Path(local_app_data) / "JA_MFG_Log_Extractor" / "mes_session.json"
+    return Path.home() / ".ja_mfg_log_extractor" / "mes_session.json"
+
+
+def _legacy_reports_session_path() -> Path:
+    return Path(get_default_reports_dir()) / ".mes_session.json"
 
 
 def _is_captcha_error(message: str) -> bool:
@@ -378,7 +446,8 @@ class MesSessionManager:
         http_requester: Optional[Callable[..., Tuple[int, Dict[str, Any]]]] = None,
     ):
         self.base_url = base_url.rstrip("/")
-        self.session_path = Path(session_path) if session_path else (Path(get_default_reports_dir()) / ".mes_session.json")
+        self._using_default_path = session_path is None
+        self.session_path = Path(session_path) if session_path else _default_mes_session_path()
         self._http_requester = http_requester
         self._lock = threading.RLock()
         self._relogin_lock = threading.Lock()
@@ -398,22 +467,44 @@ class MesSessionManager:
         self._manual_logged_out: bool = False
         self._last_verified_at: str = ""
 
+        if self._using_default_path:
+            self._migrate_legacy_session_if_needed()
         self._load_state()
 
     # -- Persistence --------------------------------------------------------
 
-    def _load_state(self) -> None:
-        if not self.session_path.is_file():
+    def _migrate_legacy_session_if_needed(self) -> None:
+        legacy_path = _legacy_reports_session_path()
+        if not legacy_path.is_file():
             return
         try:
-            raw = json.loads(self.session_path.read_text(encoding="utf-8"))
+            if not self.session_path.is_file():
+                migrated = self._read_state_file(legacy_path)
+                if migrated:
+                    self._save_state()
+        finally:
+            try:
+                legacy_path.unlink()
+            except OSError:
+                pass
+
+    def _read_state_file(self, path: Path) -> bool:
+        if not path.is_file():
+            return False
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
-            return
+            return False
         if not isinstance(raw, dict):
-            return
+            return False
+        had_plaintext = ("token" in raw and bool(raw.get("token"))) or ("cookie" in raw and bool(raw.get("cookie")))
         with self._lock:
-            self._token = _strip_bearer(str(raw.get("token") or ""))
-            self._cookie = str(raw.get("cookie") or "")
+            tok_enc = str(raw.get("token_enc") or "")
+            ck_enc = str(raw.get("cookie_enc") or "")
+            tok = _unprotect_secret(tok_enc) if tok_enc else str(raw.get("token") or "")
+            ck = _unprotect_secret(ck_enc) if ck_enc else str(raw.get("cookie") or "")
+            self._token = _strip_bearer(tok)
+            self._cookie = ck
             if self._token and not self._cookie:
                 self._cookie = f"CloudMES-token={self._token}"
             self._uuid = str(raw.get("uuid") or "").strip() or str(uuid.uuid4())
@@ -428,12 +519,18 @@ class MesSessionManager:
             self._auto_login = bool(raw.get("auto_login", True))
             self._manual_logged_out = bool(raw.get("manual_logged_out", False))
             self._last_verified_at = str(raw.get("last_verified_at") or "")
+        return had_plaintext
+
+    def _load_state(self) -> None:
+        had_plaintext = self._read_state_file(self.session_path)
+        if had_plaintext:
+            self._save_state()
 
     def _save_state(self) -> None:
         with self._lock:
             payload = {
-                "token": self._token,
-                "cookie": self._cookie,
+                "token_enc": _protect_secret(self._token) if self._token else "",
+                "cookie_enc": _protect_secret(self._cookie) if self._cookie else "",
                 "uuid": self._uuid,
                 "operation_id": self._operation_id,
                 "account": self._account,
@@ -506,6 +603,11 @@ class MesSessionManager:
                 parsed = {"message": raw or str(exc)}
             return int(exc.code), parsed
         except urllib.error.URLError as exc:
+            if isinstance(exc.reason, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(exc.reason):
+                raise MesError(
+                    "Lỗi xác thực chứng chỉ TLS CloudMES. Nếu nhà máy dùng CA nội bộ, "
+                    "hãy đặt biến môi trường JA_MES_CA_BUNDLE=<đường_dẫn_file_CA.pem>."
+                ) from exc
             raise MesError(f"Không thể kết nối CloudMES ({exc.reason}).") from exc
         except Exception as exc:
             raise MesError(f"Lỗi kết nối CloudMES: {exc}") from exc
@@ -846,7 +948,8 @@ class MesSessionManager:
                 "sn": "", "canonical_sn": "", "ok": False, "test_host": "", "ip": "",
                 "process_code": "", "test_result": "", "test_end_date": "",
                 "product_no": "", "zip_file_name": "", "source": "",
-                "fallback_note": "", "candidates": [], "error": "SN trống.",
+                "fallback_note": "", "matched_criteria": "", "latest_other_note": "",
+                "candidates": [], "error": "SN trống.",
             }
 
         want_status = (prefer_status or "pass").strip().lower()
@@ -871,6 +974,8 @@ class MesSessionManager:
             "zip_file_name": "",
             "source": "",
             "fallback_note": "",
+            "matched_criteria": "",
+            "latest_other_note": "",
             "candidates": [],
             "error": "",
         }
@@ -904,24 +1009,27 @@ class MesSessionManager:
                 return base_res
 
             records = _extract_record_list(payload)
-            best_rec, raw_host, ip, fallback_note, candidates = _select_best_test_record(
+            best_rec, raw_host, ip, fallback_note, candidates, matched_criteria, latest_other_note = _select_best_test_record(
                 records,
                 prefer_status=want_status,
                 prefer_stages=prefer_stages,
                 ip_prefix=ip_prefix,
             )
             if best_rec is not None and ip:
+                _, eff_disp = _extract_effective_ts(best_rec)
                 base_res.update({
                     "ok": True,
                     "test_host": raw_host,
                     "ip": ip,
                     "process_code": str(best_rec.get("processCode") or best_rec.get("currentProcessCode") or "").strip(),
                     "test_result": str(best_rec.get("testResult") or best_rec.get("result") or "").strip().upper(),
-                    "test_end_date": str(best_rec.get("testEndDate") or best_rec.get("testDate") or "").strip(),
+                    "test_end_date": str(best_rec.get("testEndDate") or best_rec.get("testDate") or eff_disp).strip(),
                     "product_no": str(best_rec.get("productNo") or product_no).strip(),
                     "zip_file_name": str(best_rec.get("zipFileName") or "").strip(),
                     "source": "test_record",
                     "fallback_note": fallback_note,
+                    "matched_criteria": matched_criteria,
+                    "latest_other_note": latest_other_note,
                     "candidates": candidates,
                     "error": "",
                 })
@@ -938,22 +1046,25 @@ class MesSessionManager:
             )
             if p_status == 200:
                 p_records = _extract_record_list(p_payload)
-                p_best, p_host, p_ip, p_note, p_cands = _select_best_test_record(
+                p_best, p_host, p_ip, p_note, p_cands, p_criteria, p_latest_other = _select_best_test_record(
                     p_records,
                     prefer_status=want_status,
                     prefer_stages=prefer_stages,
                     ip_prefix=ip_prefix,
                 )
                 if p_best is not None and p_ip:
+                    _, p_eff_disp = _extract_effective_ts(p_best)
                     base_res.update({
                         "ok": True,
                         "test_host": p_host,
                         "ip": p_ip,
                         "process_code": str(p_best.get("currentProcessCode") or p_best.get("processCode") or "").strip(),
                         "test_result": str(p_best.get("result") or p_best.get("testResult") or "").strip().upper(),
-                        "test_end_date": str(p_best.get("operateDt") or p_best.get("testEndDate") or "").strip(),
+                        "test_end_date": str(p_best.get("operateDt") or p_best.get("testEndDate") or p_eff_disp).strip(),
                         "source": "sn_process",
                         "fallback_note": p_note or "Lấy từ lịch sử công đoạn (snProcess).",
+                        "matched_criteria": p_criteria,
+                        "latest_other_note": p_latest_other,
                         "candidates": p_cands,
                         "error": "",
                     })
@@ -998,7 +1109,8 @@ class MesSessionManager:
                     "sn": sn_val, "canonical_sn": sn_val, "ok": False,
                     "test_host": "", "ip": "", "process_code": "", "test_result": "",
                     "test_end_date": "", "product_no": "", "zip_file_name": "",
-                    "source": "", "fallback_note": "", "candidates": [],
+                    "source": "", "fallback_note": "", "matched_criteria": "",
+                    "latest_other_note": "", "candidates": [],
                     "error": "Đã hủy tra cứu MES.",
                 }
             res = self.resolve_sn_test_host(

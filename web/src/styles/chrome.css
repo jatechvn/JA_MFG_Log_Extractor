@@ -298,27 +298,42 @@
   }
 }
 
-/* Interactive 3-Line CTP Station Map */
+/* Interactive 4-Line + JUNO CTP Station Map */
 .station-lines-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.station-line-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
 
 .station-line-card {
   background: var(--sub-card-bg);
   border: 1px solid var(--card-border);
   border-radius: 12px;
-  padding: 10px;
+  padding: 8px;
+  min-width: 0;
+}
+
+.station-line-waiting {
+  opacity: 0.85;
+  border-style: dashed;
 }
 
 .station-line-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.78rem;
+  gap: 4px;
+  font-size: 0.74rem;
   font-weight: 800;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
+  white-space: nowrap;
 }
 
 .station-rows {
@@ -336,9 +351,9 @@
 .station-cell {
   border: 1px solid transparent;
   border-radius: 7px;
-  padding: 4px 6px;
+  padding: 4px 2px;
   font-family: var(--font-mono);
-  font-size: 0.74rem;
+  font-size: 0.71rem;
   font-weight: 700;
   cursor: pointer;
   text-align: center;
@@ -459,7 +474,7 @@
 /* Layout Split for Remote & Reports */
 .remote-layout {
   display: grid;
-  grid-template-columns: minmax(340px, 430px) minmax(0, 1fr);
+  grid-template-columns: minmax(420px, 530px) minmax(0, 1fr);
   gap: 14px;
   align-items: start;
 }
@@ -583,9 +598,23 @@
 
 .palette-item:hover { background: var(--row-hover); }
 
-@media (max-width: 1080px) {
+@media (max-width: 1120px) {
   .remote-layout, .reports-layout { grid-template-columns: 1fr; }
 }
-@media (max-width: 720px) {
-  .station-lines-grid { grid-template-columns: 1fr; }
+@media (max-width: 640px) {
+  .station-lines-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@keyframes resultsCardPulse {
+  0% { box-shadow: 0 0 0 0 var(--primary-glow); border-color: var(--primary); }
+  40% { box-shadow: 0 0 0 6px var(--primary-glow); border-color: var(--primary); }
+  100% { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08); }
+}
+
+.results-highlight {
+  animation: resultsCardPulse 1.25s ease-out 1;
+}
+
+[data-perf='lite'] .results-highlight {
+  animation: none;
 }

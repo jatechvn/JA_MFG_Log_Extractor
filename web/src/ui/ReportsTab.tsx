@@ -173,7 +173,7 @@ export function ReportsTab({ lang, lanMode, initialFolder }: ReportsTabProps) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      setError('Không thể copy vào clipboard.');
+      setError(t(lang, 'errClipboardCopy'));
     }
   };
 
@@ -196,7 +196,7 @@ export function ReportsTab({ lang, lanMode, initialFolder }: ReportsTabProps) {
 
   const handleVerifyDiff = async () => {
     if (!diffGenDir.trim() || !diffSampleDir.trim()) {
-      setError('Vui lòng nhập đầy đủ thư mục kết quả và thư mục mẫu chuẩn.');
+      setError(t(lang, 'errDiffFoldersRequired'));
       return;
     }
     setError(null);
@@ -221,7 +221,7 @@ export function ReportsTab({ lang, lanMode, initialFolder }: ReportsTabProps) {
               style={{ maxWidth: 280 }}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Tìm SN / tên báo cáo..."
+              placeholder={t(lang, 'searchReportPlaceholder')}
               onKeyDown={(e) => e.key === 'Enter' && void loadList(query, baseDir)}
             />
             <input
@@ -442,10 +442,10 @@ export function ReportsTab({ lang, lanMode, initialFolder }: ReportsTabProps) {
           {!report && !loadingFile ? (
             <div className="muted row" style={{ padding: 20 }}>
               <FileText size={16} />
-              <span>Chọn một tệp báo cáo ở cột bên trái để xem nội dung.</span>
+              <span>{t(lang, 'selectReportHint')}</span>
             </div>
           ) : loadingFile ? (
-            <div className="muted" style={{ padding: 20 }}>Đang tải nội dung...</div>
+            <div className="muted" style={{ padding: 20 }}>{t(lang, 'loadingContent')}</div>
           ) : report ? (
             <>
               <div className="row-between">
@@ -489,7 +489,7 @@ export function ReportsTab({ lang, lanMode, initialFolder }: ReportsTabProps) {
                 className="input mono"
                 value={inFileFilter}
                 onChange={(e) => setInFileFilter(e.target.value)}
-                placeholder="Lọc dòng bên trong tệp (VD: FAIL, ERROR, FW, 0RPC73)..."
+                placeholder={t(lang, 'filterLinesPlaceholder')}
               />
 
               {syntaxOn ? (

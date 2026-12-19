@@ -7,6 +7,32 @@ và tuân thủ chuẩn [Semantic Versioning](https://semver.org/lang/vi/).
 
 ---
 
+## [v1.9.2] - 2026-12-19
+
+### 🛡 Bảo mật & Độ tin cậy (Security & Reliability)
+- **Gia cố Bảo mật & Độ tin cậy CloudMES (`module/mes_client.py`, `module/web_handlers_reports.py`)**:
+  - Di chuyển tệp phiên mặc định sang `%LOCALAPPDATA%\JA_MFG_Log_Extractor\mes_session.json` (tự động migrate & xóa file `reports/.mes_session.json` cũ), mã hóa DPAPI cho cả `token_enc` và `cookie_enc` (không còn plaintext trên đĩa).
+  - Chặn liệt kê và đọc (HTTP 403) mọi file/thư mục bắt đầu bằng `.` trong `/api/reports` & `/api/reports/read`.
+  - Bật xác thực TLS mặc định (`CERT_REQUIRED` + `check_hostname=True`), hỗ trợ `JA_MES_CA_BUNDLE` cho CA nội bộ và chỉ tắt khi opt-in `JA_MES_INSECURE_SSL=1`.
+  - Chuẩn hóa 1 mốc thời gian hiệu lực duy nhất (`_extract_effective_ts()` + `_record_sort_key()`), bổ sung `matched_criteria`/`latest_other_note` và chống ghi đè thao tác đang nhập trong [RemoteTab.tsx](web/src/ui/RemoteTab.tsx).
+
+### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)
+- **Sơ đồ 82 Trạm (`ctp-line-map` v2.2.0) & Dán nhanh SN tại từng hàng (`📋`)**:
+  - Cập nhật `STATION_LINES` ([module/ip_utils.py](module/ip_utils.py), [module/fleet_engine.py](module/fleet_engine.py), [StationMapGrid.tsx](web/src/ui/StationMapGrid.tsx), [FleetTab.tsx](web/src/ui/FleetTab.tsx)) sang 4 cột (`Line 1–4` + `JUNO` đặt dưới `Line 4`), mặc định `all` quét 54 trạm active (`Line 1–3 + JUNO`), thêm phạm vi `line4`, `juno`, `line1-4`, `all82`.
+  - Thêm nút dán nhanh `📋` tại từng hàng IP–SN (`[📋] [+] [-]`) trong [RemoteTab.tsx](web/src/ui/RemoteTab.tsx) hỗ trợ `Click`/`Ctrl+Click`/`Shift+Click` và chuẩn hóa danh sách SN dán từ Excel.
+- **Tải nhanh & Tải hàng loạt Báo cáo `.zip`, Cuộn mượt & Đa ngôn ngữ VI / EN / ZH**:
+  - Thêm `GET /api/reports/download` và `POST /api/reports/download-batch` ([module/web_handlers_reports.py](module/web_handlers_reports.py), [module/web_server.py](module/web_server.py)) cùng nút `[⬇]` và **`Download All (.zip)`** trên `RemoteTab`, `FleetTab`, `LocalBatchTab`.
+  - Thêm [web/src/utils/smoothScroll.ts](web/src/utils/smoothScroll.ts) cuộn mượt `720ms` kèm `.results-highlight` khi SSE trích xuất xong, và phủ 100% đa ngôn ngữ `VI/EN/ZH` trong [translations.ts](web/src/i18n/translations.ts).
+
+### 🧪 Kiểm thử Tự động & Chất lượng (Testing & Quality)
+- **Bộ Kiểm Thử Toàn Diện (176 Unit Tests Pass + Vite Build)**:
+  - Toàn bộ 176 unit tests (bao gồm 16 tests Web API & tải ZIP) đạt 100% OK, `vite build` sạch.
+
+### 📦 Phát hành
+- Đồng bộ phiên bản `v1.9.2` trên toàn bộ mã nguồn, launcher, tài liệu hướng dẫn và bản đóng gói phát hành `dist/`.
+
+---
+
 ## [v1.9.1] - 2026-12-19
 
 ### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)

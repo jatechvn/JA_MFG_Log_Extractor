@@ -35,6 +35,8 @@ from .web_handlers_mes import (
     handle_mes_status,
 )
 from .web_handlers_reports import (
+    handle_download_report_folder,
+    handle_download_reports_batch,
     handle_list_reports,
     handle_open_explorer,
     handle_read_report,
@@ -157,6 +159,25 @@ class _JAWebRequestHandler(BaseHTTPRequestHandler):
                 self.send_header(k, v)
         self.end_headers()
         self.wfile.write(raw)
+
+    def _send_bytes(
+        self,
+        status: int,
+        data: bytes,
+        content_type: str,
+        *,
+        filename: str = "",
+    ) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self._add_security_headers()
+        if filename:
+            safe_name = filename.replace('"', "").replace("\r", "").replace("\n", "")
+            self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
+            self.send_header("X-Download-Filename", safe_name)
+        self.end_headers()
+        self.wfile.write(data)
 
     def _read_json_body(self) -> Dict[str, Any]:
         length_raw = self.headers.get("Content-Length", "0").strip()
@@ -345,6 +366,9 @@ class _JAWebRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, handle_list_reports(qs, lan_mode=eff_lan))
             elif path == "/api/reports/read":
                 self._send_json(200, handle_read_report(qs, lan_mode=eff_lan))
+            elif path == "/api/reports/download":
+                data, fname = handle_download_report_folder(qs, lan_mode=eff_lan)
+                self._send_bytes(200, data, "application/zip", filename=fname)
             elif path == "/api/jobs":
                 limit = int((qs.get("limit") or ["30"])[0])
                 self._send_json(200, {"jobs": self.srv.job_manager.list_jobs(limit=limit)})
@@ -410,6 +434,9 @@ class _JAWebRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, handle_pick_path(body, eff_lan))
             elif path == "/api/reports/open-explorer":
                 self._send_json(200, handle_open_explorer(body, eff_lan))
+            elif path == "/api/reports/download-batch":
+                data, fname = handle_download_reports_batch(body, lan_mode=eff_lan)
+                self._send_bytes(200, data, "application/zip", filename=fname)
             elif path == "/api/reports/verify-sample":
                 self._send_json(200, handle_verify_sample(body, lan_mode=eff_lan))
             elif path == "/api/local/extract":

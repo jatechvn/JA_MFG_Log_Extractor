@@ -31,19 +31,54 @@ function detectInitialPerf(): PerfMode {
   return reduced || lowCpu ? 'lite' : 'balanced';
 }
 
+const VALID_TABS: TabKey[] = ['remote', 'fleet', 'local', 'reports', 'cycle'];
+
+function detectInitialTab(): TabKey {
+  try {
+    const saved = localStorage.getItem('ja_active_tab');
+    if (saved && VALID_TABS.includes(saved as TabKey)) return saved as TabKey;
+  } catch {
+    // ignore storage errors
+  }
+  return 'remote';
+}
+
+function loadInitialRemoteState(): { rows: RemoteTargetRow[]; activeRowId: string } {
+  const fallback = { rows: [{ id: 'row-1', ip: '', sn: '' }], activeRowId: 'row-1' };
+  try {
+    const raw = localStorage.getItem('ja_remote_rows_v1');
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.rows) || parsed.rows.length === 0) return fallback;
+    const cleanRows: RemoteTargetRow[] = parsed.rows
+      .slice(0, 100)
+      .filter((r: any) => r && typeof r.id === 'string' && typeof r.ip === 'string' && typeof r.sn === 'string')
+      .map((r: any) => ({ id: r.id, ip: r.ip, sn: r.sn }));
+    if (cleanRows.length === 0) return fallback;
+    const activeId =
+      typeof parsed.activeRowId === 'string' && cleanRows.some((r) => r.id === parsed.activeRowId)
+        ? parsed.activeRowId
+        : cleanRows[0].id;
+    return { rows: cleanRows, activeRowId: activeId };
+  } catch {
+    return fallback;
+  }
+}
+
 export function App() {
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [auth, setAuth] = useState<AuthState>({ authenticated: false, role: 'viewer', username: '' });
   const [mesStatus, setMesStatus] = useState<MesStatus | null>(null);
   const [stations, setStations] = useState<StationsPayload | null>(null);
-  const [activeTab, setActiveTab] = useState<TabKey>('remote');
+  const [activeTab, setActiveTab] = useState<TabKey>(detectInitialTab);
 
   const [lang, setLang] = useState<Lang>(detectInitialLang);
   const [theme, setTheme] = useState<'light' | 'dark'>(detectInitialTheme);
   const [perf, setPerf] = useState<PerfMode>(detectInitialPerf);
 
-  const [rows, setRows] = useState<RemoteTargetRow[]>([{ id: 'row-1', ip: '', sn: '' }]);
-  const [activeRowId, setActiveRowId] = useState<string>('row-1');
+  const [initialRemote] = useState(loadInitialRemoteState);
+  const [rows, setRows] = useState<RemoteTargetRow[]>(initialRemote.rows);
+  const [activeRowId, setActiveRowId] = useState<string>(initialRemote.activeRowId);
   const [reportTargetFolder, setReportTargetFolder] = useState<string | undefined>(undefined);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -64,6 +99,22 @@ export function App() {
     document.documentElement.lang = lang;
     localStorage.setItem('ja_lang', lang);
   }, [lang]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ja_active_tab', activeTab);
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ja_remote_rows_v1', JSON.stringify({ rows, activeRowId }));
+    } catch {
+      // ignore storage errors
+    }
+  }, [rows, activeRowId]);
 
   useEffect(() => {
     void api.health().then((h) => {

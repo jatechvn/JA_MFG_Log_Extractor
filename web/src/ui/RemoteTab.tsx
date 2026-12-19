@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { Dispatch, SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   ExtractResultDTO,
@@ -11,8 +11,64 @@ import {
 } from '../services/api';
 import { Lang, t } from '../i18n/translations';
 import { applyStationPick, previewIpList, previewSnList } from '../utils/rangeParser';
+import { smoothScrollToElement } from '../utils/smoothScroll';
 import { StationMapGrid, StationPickMode } from './StationMapGrid';
-import { Clipboard, Cloud, Download, Minus, Play, Plus, Search } from './Icons';
+import { Clipboard, Cloud, Download, Minus, Play, Plus, Search, Trash2 } from './Icons';
+
+const REMOTE_PREFS_KEY = 'ja_remote_prefs_v1';
+const REMOTE_RESULTS_KEY = 'ja_remote_results_v1';
+const MAX_SESSION_JSON_BYTES = 512 * 1024;
+
+interface RemotePrefs {
+  stagePreset: 'default' | 'all';
+  statusFilter: 'pass' | 'fail' | 'all';
+  diagnose: boolean;
+  keepZip: boolean;
+}
+
+function loadRemotePrefs(): RemotePrefs {
+  const fallback: RemotePrefs = {
+    stagePreset: 'default',
+    statusFilter: 'pass',
+    diagnose: false,
+    keepZip: false,
+  };
+  try {
+    const raw = localStorage.getItem(REMOTE_PREFS_KEY);
+    if (!raw) return fallback;
+    const p = JSON.parse(raw);
+    return {
+      stagePreset: p?.stagePreset === 'all' ? 'all' : 'default',
+      statusFilter: p?.statusFilter === 'fail' || p?.statusFilter === 'all' ? p.statusFilter : 'pass',
+      diagnose: Boolean(p?.diagnose),
+      keepZip: Boolean(p?.keepZip),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+interface RemoteSavedResults {
+  batchRes: RemoteBatchSearchResponse | null;
+  selectedKeys: string[];
+  results: ExtractResultDTO[];
+}
+
+function loadRemoteResults(): RemoteSavedResults {
+  const fallback: RemoteSavedResults = { batchRes: null, selectedKeys: [], results: [] };
+  try {
+    const raw = sessionStorage.getItem(REMOTE_RESULTS_KEY);
+    if (!raw) return fallback;
+    const p = JSON.parse(raw);
+    return {
+      batchRes: p?.batchRes && Array.isArray(p.batchRes.hosts) ? p.batchRes : null,
+      selectedKeys: Array.isArray(p?.selectedKeys) ? p.selectedKeys.filter((k: any) => typeof k === 'string') : [],
+      results: Array.isArray(p?.results) ? p.results : [],
+    };
+  } catch {
+    return fallback;
+  }
+}
 
 interface RemoteTabProps {
   lang: Lang;
@@ -21,7 +77,7 @@ interface RemoteTabProps {
   stations: StationsPayload | null;
   rows: RemoteTargetRow[];
   activeRowId: string;
-  onChangeRows: (rows: RemoteTargetRow[]) => void;
+  onChangeRows: Dispatch<SetStateAction<RemoteTargetRow[]>>;
   onChangeActiveRowId: (id: string) => void;
   onOpenMes: () => void;
   onOpenReportFolder: (folderName: string) => void;
@@ -40,22 +96,109 @@ export function RemoteTab({
   onOpenReportFolder,
 }: RemoteTabProps) {
   const nextIdRef = useRef(2);
-  const [stagePreset, setStagePreset] = useState<'default' | 'all'>('default');
-  const [statusFilter, setStatusFilter] = useState<'pass' | 'fail' | 'all'>('pass');
-  const [diagnose, setDiagnose] = useState(false);
-  const [keepZip, setKeepZip] = useState(false);
+  const [initPrefs] = useState(loadRemotePrefs);
+  const [initSavedRes] = useState(loadRemoteResults);
+  const [stagePreset, setStagePreset] = useState<'default' | 'all'>(initPrefs.stagePreset);
+  const [statusFilter, setStatusFilter] = useState<'pass' | 'fail' | 'all'>(initPrefs.statusFilter);
+  const [diagnose, setDiagnose] = useState(initPrefs.diagnose);
+  const [keepZip, setKeepZip] = useState(initPrefs.keepZip);
   const [showHidden, setShowHidden] = useState(false);
 
-  const [batchRes, setBatchRes] = useState<RemoteBatchSearchResponse | null>(null);
-  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [batchRes, setBatchRes] = useState<RemoteBatchSearchResponse | null>(initSavedRes.batchRes);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set(initSavedRes.selectedKeys));
   const [error, setError] = useState<string | null>(null);
   const [mesLookingUp, setMesLookingUp] = useState(false);
+  const [lookingUpRowIds, setLookingUpRowIds] = useState<Set<string>>(new Set());
+  const lookupSeqRef = useRef(0);
+  const resultsCardRef = useRef<HTMLDivElement | null>(null);
+  const shouldScrollResultsRef = useRef(false);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
 
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobPhase, setJobPhase] = useState<'search' | 'extract' | null>(null);
   const [jobMsg, setJobMsg] = useState<string>('');
   const [jobPct, setJobPct] = useState<number | null>(null);
-  const [results, setResults] = useState<ExtractResultDTO[]>([]);
+  const [results, setResults] = useState<ExtractResultDTO[]>(initSavedRes.results);
+
+  useEffect(() => {
+    if (shouldScrollResultsRef.current && results.length > 0) {
+      shouldScrollResultsRef.current = false;
+      window.requestAnimationFrame(() => {
+        smoothScrollToElement(resultsCardRef.current);
+      });
+    }
+  }, [results]);
+
+  const downloadableFolders = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const r of results) {
+      if (r.status === 'SUCCESS' && r.out_dir && r.out_dir !== '-' && r.unit_type !== 'DOWNLOAD-ONLY') {
+        const name = r.out_dir.split(/[\\/]/).pop() || '';
+        if (name && !seen.has(name)) {
+          seen.add(name);
+          out.push(name);
+        }
+      }
+    }
+    return out;
+  }, [results]);
+
+  const handleDownloadOne = async (folderName: string) => {
+    if (!folderName) return;
+    setError(null);
+    setDownloadingKey(folderName);
+    try {
+      await api.downloadReportZip(folderName);
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
+
+  const handleDownloadAll = async () => {
+    if (downloadableFolders.length === 0) return;
+    setError(null);
+    setDownloadingKey('__ALL__');
+    try {
+      await api.downloadReportsBatchZip(downloadableFolders);
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        REMOTE_PREFS_KEY,
+        JSON.stringify({ stagePreset, statusFilter, diagnose, keepZip }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [stagePreset, statusFilter, diagnose, keepZip]);
+
+  useEffect(() => {
+    try {
+      if (!batchRes && results.length === 0) {
+        sessionStorage.removeItem(REMOTE_RESULTS_KEY);
+        return;
+      }
+      const serialized = JSON.stringify({
+        batchRes,
+        selectedKeys: Array.from(selectedKeys),
+        results,
+      });
+      if (serialized.length <= MAX_SESSION_JSON_BYTES) {
+        sessionStorage.setItem(REMOTE_RESULTS_KEY, serialized);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [batchRes, selectedKeys, results]);
 
   const ipPrefix = stations?.ip_prefix || '172.19';
   const octet3 = stations?.octet3 || '116';
@@ -83,28 +226,32 @@ export function RemoteTab({
   }, [rowPreviews, activeRowId]);
 
   const updateRow = (id: string, patch: Partial<Pick<RemoteTargetRow, 'ip' | 'sn'>>) => {
-    onChangeRows(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+    onChangeRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   };
 
   const addRowAfter = (afterId?: string) => {
     const newId = `row-${Date.now()}-${nextIdRef.current++}`;
     const newRow: RemoteTargetRow = { id: newId, ip: '', sn: '' };
-    const idx = afterId ? rows.findIndex((r) => r.id === afterId) : rows.length - 1;
-    const next = [...rows];
-    next.splice(idx >= 0 ? idx + 1 : next.length, 0, newRow);
-    onChangeRows(next);
+    onChangeRows((prev) => {
+      const idx = afterId ? prev.findIndex((r) => r.id === afterId) : prev.length - 1;
+      const next = [...prev];
+      next.splice(idx >= 0 ? idx + 1 : next.length, 0, newRow);
+      return next;
+    });
     onChangeActiveRowId(newId);
   };
 
   const removeRow = (id: string) => {
-    if (rows.length <= 1) return;
-    const idx = rows.findIndex((r) => r.id === id);
-    const next = rows.filter((r) => r.id !== id);
-    onChangeRows(next);
-    if (activeRowId === id) {
-      const fallback = next[Math.min(idx, next.length - 1)];
-      onChangeActiveRowId(fallback.id);
-    }
+    onChangeRows((prev) => {
+      if (prev.length <= 1) return prev;
+      const idx = prev.findIndex((r) => r.id === id);
+      const next = prev.filter((r) => r.id !== id);
+      if (activeRowId === id && next.length > 0) {
+        const fallback = next[Math.min(idx, next.length - 1)];
+        onChangeActiveRowId(fallback.id);
+      }
+      return next;
+    });
   };
 
   const handleSelectStation = (short2: string, mode: StationPickMode) => {
@@ -113,6 +260,24 @@ export function RemoteTab({
     if (!curRow) return;
     updateRow(targetId, { ip: applyStationPick(curRow.ip, short2, mode) });
     onChangeActiveRowId(targetId);
+  };
+
+  const handleClearAll = () => {
+    lookupSeqRef.current += 1;
+    setLookingUpRowIds(new Set());
+    setMesLookingUp(false);
+    onChangeRows([{ id: 'row-1', ip: '', sn: '' }]);
+    onChangeActiveRowId('row-1');
+    setBatchRes(null);
+    setSelectedKeys(new Set());
+    setResults([]);
+    setError(null);
+    setShowHidden(false);
+    try {
+      sessionStorage.removeItem(REMOTE_RESULTS_KEY);
+    } catch {
+      // ignore storage errors
+    }
   };
 
   const handlePasteClipboard = async () => {
@@ -154,67 +319,107 @@ export function RemoteTab({
     const pendingRows = rows.filter((r) => r.sn.trim() && !r.ip.trim());
     const targetRows = pendingRows.length > 0 ? pendingRows : rows.filter((r) => r.sn.trim());
     if (targetRows.length === 0) {
-      setError('Vui lòng nhập ít nhất 1 Serial Number để tra IP trên MES.');
+      setError(t(lang, 'errEnterSnForMes'));
       return;
     }
+
+    const seq = ++lookupSeqRef.current;
+    const snapshots = targetRows.map((r) => ({ id: r.id, ip: r.ip.trim(), sn: r.sn.trim() }));
+    const reqStages = stagePreset === 'all' ? 'all' : undefined;
+    const reqStatus = statusFilter === 'all' ? 'all' : statusFilter;
+    const reqAllLogs = stagePreset === 'all' && statusFilter === 'all';
+    const reqDiagnose = diagnose;
+
     setError(null);
     setMesLookingUp(true);
+    setLookingUpRowIds(new Set(snapshots.map((s) => s.id)));
     try {
-      const nextRows: RemoteTargetRow[] = [];
       const errMsgs: string[] = [];
-      const targetIds = new Set(targetRows.map((r) => r.id));
+      const resolvedByRowId = new Map<
+        string,
+        { snapIp: string; snapSn: string; replacements: RemoteTargetRow[] }
+      >();
 
-      for (const row of rows) {
-        if (!targetIds.has(row.id)) {
-          nextRows.push(row);
-          continue;
-        }
-        const res = await api.mesResolve({
-          sns: row.sn.trim(),
-          stages: stagePreset === 'all' ? 'all' : undefined,
-          status_filter: statusFilter === 'all' ? 'all' : statusFilter,
-          all_logs: stagePreset === 'all' && statusFilter === 'all',
-          diagnose,
-        });
-        const byIp = new Map<string, string[]>();
-        const failedSns: string[] = [];
-        for (const item of res.items) {
-          if (item.ok && item.ip) {
-            const list = byIp.get(item.ip) || [];
-            list.push(item.sn);
-            byIp.set(item.ip, list);
-          } else {
-            failedSns.push(item.sn);
-            errMsgs.push(`${item.sn}: ${item.error || 'Không tìm thấy IP'}`);
+      await Promise.all(
+        snapshots.map(async (snap) => {
+          const res = await api.mesResolve({
+            sns: snap.sn,
+            stages: reqStages,
+            status_filter: reqStatus,
+            all_logs: reqAllLogs,
+            diagnose: reqDiagnose,
+          });
+          const byIp = new Map<string, string[]>();
+          const failedSns: string[] = [];
+          for (const item of res.items) {
+            if (item.ok && item.ip) {
+              const list = byIp.get(item.ip) || [];
+              list.push(item.sn);
+              byIp.set(item.ip, list);
+            } else {
+              failedSns.push(item.sn);
+              errMsgs.push(`${item.sn}: ${item.error || t(lang, 'mesNotFoundIp')}`);
+            }
           }
-        }
-        if (byIp.size === 0) {
-          nextRows.push(row);
-        } else {
+          if (byIp.size === 0) {
+            return;
+          }
+          const replacements: RemoteTargetRow[] = [];
           let first = true;
           for (const [ip, snList] of byIp.entries()) {
-            nextRows.push({
-              id: first ? row.id : `row-${Date.now()}-${nextIdRef.current++}`,
+            replacements.push({
+              id: first ? snap.id : `row-${Date.now()}-${nextIdRef.current++}`,
               ip,
               sn: snList.join(', '),
             });
             first = false;
           }
           if (failedSns.length > 0) {
-            nextRows.push({
+            replacements.push({
               id: `row-${Date.now()}-${nextIdRef.current++}`,
               ip: '',
               sn: failedSns.join(', '),
             });
           }
-        }
+          resolvedByRowId.set(snap.id, {
+            snapIp: snap.ip,
+            snapSn: snap.sn,
+            replacements,
+          });
+        }),
+      );
+
+      if (seq !== lookupSeqRef.current) return;
+
+      if (resolvedByRowId.size > 0) {
+        onChangeRows((currentRows) => {
+          const next: RemoteTargetRow[] = [];
+          for (const curRow of currentRows) {
+            const entry = resolvedByRowId.get(curRow.id);
+            if (!entry) {
+              next.push(curRow);
+              continue;
+            }
+            // Không ghi đè nếu người dùng đã sửa ô IP hoặc SN trong lúc chờ MES
+            if (curRow.ip.trim() !== entry.snapIp || curRow.sn.trim() !== entry.snapSn) {
+              next.push(curRow);
+              continue;
+            }
+            next.push(...entry.replacements);
+          }
+          return next;
+        });
       }
-      onChangeRows(nextRows);
       if (errMsgs.length > 0) setError(`MES: ${errMsgs.join(' | ')}`);
     } catch (e: any) {
-      setError(e.message || String(e));
+      if (seq === lookupSeqRef.current) {
+        setError(e.message || String(e));
+      }
     } finally {
-      setMesLookingUp(false);
+      if (seq === lookupSeqRef.current) {
+        setMesLookingUp(false);
+        setLookingUpRowIds(new Set());
+      }
     }
   };
 
@@ -324,7 +529,7 @@ export function RemoteTab({
       }
     }
     if (hostSelections.length === 0) {
-      setError('Vui lòng chọn ít nhất 1 gói log.');
+      setError(t(lang, 'errSelectLogPkg'));
       return;
     }
     setError(null);
@@ -356,7 +561,9 @@ export function RemoteTab({
             if (ev.data.status === 'failed') {
               setError(ev.data.error || 'Job failed');
             } else {
-              setResults(ev.data.result?.results || []);
+              const nextRes = ev.data.result?.results || [];
+              if (nextRes.length > 0) shouldScrollResultsRef.current = true;
+              setResults(nextRes);
               setJobMsg('');
             }
           }
@@ -376,6 +583,13 @@ export function RemoteTab({
     ? batchRes.hosts.reduce((acc, blk) => acc + blk.items.reduce((a, b) => a + b.hidden_count, 0), 0)
     : 0;
 
+  const hasDataToClear =
+    rows.length > 1 ||
+    rows.some((r) => r.ip.trim() !== '' || r.sn.trim() !== '') ||
+    Boolean(batchRes) ||
+    results.length > 0 ||
+    Boolean(error);
+
   return (
     <div className="remote-layout">
       <div className="glass-card stack">
@@ -386,18 +600,19 @@ export function RemoteTab({
           </span>
         </div>
         <StationMapGrid
+          lang={lang}
           stations={stations}
           activeIps={activeIps}
           otherIps={otherIps}
           onSelectStation={handleSelectStation}
         />
         <div className="muted" style={{ fontSize: '0.72rem' }}>{t(lang, 'mapHint')}</div>
-        <div className="row muted" style={{ fontSize: '0.73rem' }}>
+        <div className="row muted" style={{ fontSize: '0.73rem', flexWrap: 'wrap' }}>
           <span className="pill st-green">Active</span>
           <span className="pill st-amber">Line 1/2</span>
           <span className="pill st-pink">Special</span>
-          <span className="pill st-blue">Reserved</span>
-          <span className="pill st-dim">Inactive</span>
+          <span className="pill st-blue">JUNO / Reserved</span>
+          <span className="pill st-dim">Wait / Inactive</span>
         </div>
       </div>
 
@@ -410,10 +625,22 @@ export function RemoteTab({
                 {activeIps.size + otherIps.size} IPs
               </span>
             </div>
-            <button type="button" className="btn btn-sm" onClick={() => addRowAfter()} title={t(lang, 'addRow')}>
-              <Plus size={14} />
-              <span>{t(lang, 'addRow')}</span>
-            </button>
+            <div className="row">
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={handleClearAll}
+                disabled={!hasDataToClear || Boolean(jobId)}
+                title={t(lang, 'clearInputs')}
+              >
+                <Trash2 size={14} />
+                <span>{t(lang, 'clearInputs')}</span>
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => addRowAfter()} title={t(lang, 'addRow')}>
+                <Plus size={14} />
+                <span>{t(lang, 'addRow')}</span>
+              </button>
+            </div>
           </div>
 
           <div className="target-rows-list">
@@ -449,7 +676,11 @@ export function RemoteTab({
                       }
                       onKeyDown={(e) => e.key === 'Enter' && void handleSearch()}
                     />
-                    {row.ip.trim() ? (
+                    {lookingUpRowIds.has(row.id) ? (
+                      <div className="target-preview-line" style={{ color: 'var(--accent, #2563eb)' }}>
+                        {t(lang, 'mesLookingUpRow')}
+                      </div>
+                    ) : row.ip.trim() ? (
                       <div className={`target-preview-line ${rp?.ipPrev.error ? 'err' : ''}`}>
                         {rp?.ipPrev.error
                           ? rp.ipPrev.error
@@ -458,7 +689,7 @@ export function RemoteTab({
                     ) : row.sn.trim() ? (
                       mesStatus?.logged_in ? (
                         <div className="target-preview-line" style={{ color: 'var(--ok-fg, #059669)' }}>
-                          {t(lang, 'mesAutoIpHint')}
+                          {`MES Auto-IP: ${statusFilter === 'all' ? t(lang, 'mesLatestAll') : `${statusFilter.toUpperCase()} ${t(lang, 'mesLatestStatusSuffix')}`} • ${stagePreset === 'default' ? 'rbod_fin2/jbod_cto' : 'All Stages'}`}
                         </div>
                       ) : (
                         <button
@@ -651,7 +882,7 @@ export function RemoteTab({
 
             {batchRes.mes_errors && batchRes.mes_errors.length > 0 && (
               <div className="alert alert-err" style={{ margin: 0, flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
-                <strong>MES không tìm thấy IP ({batchRes.mes_errors.length} SN):</strong>
+                <strong>{t(lang, 'mesUnresolvedHeader')} ({batchRes.mes_errors.length} SN):</strong>
                 {batchRes.mes_errors.map((me, i) => (
                   <span key={`${me.sn}-${i}`} className="mono" style={{ fontSize: '0.76rem' }}>
                     {me.sn}: {me.error}
@@ -693,13 +924,19 @@ export function RemoteTab({
                             <strong className="mono" style={{ fontSize: '0.84rem' }}>{item.sn}</strong>
                             {mesInfo && mesInfo.test_host && (
                               <span
-                                className="pill pill-info mono"
+                                className={`pill ${mesInfo.latest_other_note ? 'pill-warn' : 'pill-info'} mono`}
                                 style={{ fontSize: '0.71rem' }}
-                                title={`${mesInfo.test_end_date || ''}${mesInfo.fallback_note ? ` — ${mesInfo.fallback_note}` : ''}`}
+                                title={[
+                                  mesInfo.matched_criteria || '',
+                                  mesInfo.test_end_date || '',
+                                  mesInfo.fallback_note || '',
+                                  mesInfo.latest_other_note || '',
+                                ].filter(Boolean).join(' — ')}
                               >
                                 MES: {mesInfo.test_host}
                                 {mesInfo.process_code ? ` • ${mesInfo.process_code}` : ''}
                                 {mesInfo.test_result ? ` • ${mesInfo.test_result}` : ''}
+                                {mesInfo.latest_other_note ? ' ⚠' : ''}
                               </span>
                             )}
                             <span className="muted mono" style={{ fontSize: '0.75rem' }}>{item.found_in_path}</span>
@@ -758,37 +995,72 @@ export function RemoteTab({
         )}
 
         {results.length > 0 && (
-          <div className="glass-card stack">
-            <h4 className="section-title" style={{ margin: 0 }}>Kết quả xử lý ({results.length})</h4>
+          <div ref={resultsCardRef} className="glass-card stack">
+            <div className="row-between">
+              <h4 className="section-title" style={{ margin: 0 }}>
+                {t(lang, 'extractionResults')} ({results.length})
+              </h4>
+              {downloadableFolders.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => void handleDownloadAll()}
+                  disabled={downloadingKey !== null}
+                >
+                  <Download size={14} />
+                  <span>
+                    {downloadingKey === '__ALL__'
+                      ? t(lang, 'downloading')
+                      : `${t(lang, 'downloadAllZip')} (${downloadableFolders.length})`}
+                  </span>
+                </button>
+              )}
+            </div>
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr><th>SN</th><th>Host</th><th>Type</th><th>Ctrl</th><th>Cycle</th><th>Status</th><th>Output</th></tr>
                 </thead>
                 <tbody>
-                  {results.map((r, idx) => (
-                    <tr key={idx}>
-                      <td className="mono">{r.sn}</td>
-                      <td className="mono" style={{ fontSize: '0.76rem' }}>{r.source_target}</td>
-                      <td>{r.unit_type}</td>
-                      <td className="mono">{r.controller}</td>
-                      <td className="mono">{r.cycle_time}</td>
-                      <td><span className={`pill ${r.status === 'SUCCESS' ? 'pill-ok' : 'pill-err'}`}>{r.status}</span></td>
-                      <td className="mono" style={{ fontSize: '0.76rem' }}>
-                        {r.status === 'SUCCESS' && r.out_dir !== '-' && r.unit_type !== 'DOWNLOAD-ONLY' ? (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => onOpenReportFolder(r.out_dir.split(/[\\/]/).pop() || '')}
-                          >
-                            {r.out_dir.split(/[\\/]/).pop()}
-                          </button>
-                        ) : (
-                          r.error || r.out_dir
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {results.map((r, idx) => {
+                    const canDl = r.status === 'SUCCESS' && r.out_dir !== '-' && r.unit_type !== 'DOWNLOAD-ONLY';
+                    const folderName = canDl ? (r.out_dir.split(/[\\/]/).pop() || '') : '';
+                    return (
+                      <tr key={idx}>
+                        <td className="mono">{r.sn}</td>
+                        <td className="mono" style={{ fontSize: '0.76rem' }}>{r.source_target}</td>
+                        <td>{r.unit_type}</td>
+                        <td className="mono">{r.controller}</td>
+                        <td className="mono">{r.cycle_time}</td>
+                        <td><span className={`pill ${r.status === 'SUCCESS' ? 'pill-ok' : 'pill-err'}`}>{r.status}</span></td>
+                        <td className="mono" style={{ fontSize: '0.76rem' }}>
+                          {canDl && folderName ? (
+                            <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() => onOpenReportFolder(folderName)}
+                              >
+                                {folderName}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-icon"
+                                title={t(lang, 'quickDownloadZip')}
+                                aria-label={t(lang, 'quickDownloadZip')}
+                                disabled={downloadingKey !== null}
+                                onClick={() => void handleDownloadOne(folderName)}
+                              >
+                                <Download size={14} />
+                              </button>
+                            </div>
+                          ) : (
+                            r.error || r.out_dir
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, BatchPreviewItem, ExtractResultDTO, subscribeJobEvents, VerifySampleResponse } from '../services/api';
 import { Lang, t } from '../i18n/translations';
-import { Folder, Play, Search } from './Icons';
+import { smoothScrollToElement } from '../utils/smoothScroll';
+import { Download, Folder, Play, Search } from './Icons';
 
 interface LocalBatchTabProps {
   lang: Lang;
@@ -27,6 +28,56 @@ export function LocalBatchTab({ lang, lanMode, onOpenReportFolder }: LocalBatchT
   const [results, setResults] = useState<ExtractResultDTO[]>([]);
   const [verification, setVerification] = useState<VerifySampleResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const resultsCardRef = useRef<HTMLDivElement | null>(null);
+  const shouldScrollRef = useRef(false);
+
+  useEffect(() => {
+    if (shouldScrollRef.current && results.length > 0) {
+      shouldScrollRef.current = false;
+      window.requestAnimationFrame(() => smoothScrollToElement(resultsCardRef.current));
+    }
+  }, [results]);
+
+  const downloadableFolders = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const r of results) {
+      if (r.status === 'SUCCESS' && r.out_dir && r.out_dir !== '-' && r.unit_type !== 'DOWNLOAD-ONLY') {
+        const name = r.out_dir.split(/[\\/]/).pop() || '';
+        if (name && !seen.has(name)) {
+          seen.add(name);
+          out.push(name);
+        }
+      }
+    }
+    return out;
+  }, [results]);
+
+  const handleDownloadOne = async (folderName: string) => {
+    setError(null);
+    setDownloadingKey(folderName);
+    try {
+      await api.downloadReportZip(folderName, outputDir.trim());
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
+
+  const handleDownloadAll = async () => {
+    if (downloadableFolders.length === 0) return;
+    setError(null);
+    setDownloadingKey('__ALL__');
+    try {
+      await api.downloadReportsBatchZip(downloadableFolders, outputDir.trim());
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
 
   const browse = async (pickMode: 'folder' | 'file' | 'csv', setter: (v: string) => void, title: string) => {
     try {
@@ -80,7 +131,10 @@ export function LocalBatchTab({ lang, lanMode, onOpenReportFolder }: LocalBatchT
               setJobId(null);
               if (ev.data.status === 'failed') setError(ev.data.error);
               else {
-                if (ev.data.result?.result) setResults([ev.data.result.result]);
+                if (ev.data.result?.result) {
+                  shouldScrollRef.current = true;
+                  setResults([ev.data.result.result]);
+                }
                 if (ev.data.result?.verification) setVerification(ev.data.result.verification);
                 setJobPct(100);
                 setJobMsg('');
@@ -116,7 +170,9 @@ export function LocalBatchTab({ lang, lanMode, onOpenReportFolder }: LocalBatchT
               setJobId(null);
               if (ev.data.status === 'failed') setError(ev.data.error);
               else {
-                setResults(ev.data.result?.results || []);
+                const nextRes = ev.data.result?.results || [];
+                if (nextRes.length > 0) shouldScrollRef.current = true;
+                setResults(nextRes);
                 setJobPct(100);
                 setJobMsg('');
               }
@@ -292,28 +348,63 @@ export function LocalBatchTab({ lang, lanMode, onOpenReportFolder }: LocalBatchT
       )}
 
       {results.length > 0 && (
-        <div className="glass-card stack">
-          <h4 className="section-title" style={{ margin: 0 }}>Kết quả ({results.length})</h4>
+        <div ref={resultsCardRef} className="glass-card stack">
+          <div className="row-between">
+            <h4 className="section-title" style={{ margin: 0 }}>
+              {t(lang, 'extractionResults')} ({results.length})
+            </h4>
+            {downloadableFolders.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={downloadingKey !== null}
+                onClick={() => void handleDownloadAll()}
+              >
+                <Download size={14} />
+                <span>
+                  {downloadingKey === '__ALL__'
+                    ? t(lang, 'downloading')
+                    : `${t(lang, 'downloadAllZip')} (${downloadableFolders.length})`}
+                </span>
+              </button>
+            )}
+          </div>
           <div className="table-wrap">
             <table className="data-table">
               <thead><tr><th>SN</th><th>Type</th><th>Ctrl</th><th>Cycle Time</th><th>Status</th><th>Output</th></tr></thead>
               <tbody>
-                {results.map((r, idx) => (
-                  <tr key={idx}>
-                    <td className="mono">{r.sn}</td>
-                    <td>{r.unit_type}</td>
-                    <td className="mono">{r.controller}</td>
-                    <td className="mono">{r.cycle_time}</td>
-                    <td><span className={`pill ${r.status === 'SUCCESS' ? 'pill-ok' : 'pill-err'}`}>{r.status}</span></td>
-                    <td className="mono" style={{ fontSize: '0.76rem' }}>
-                      {r.status === 'SUCCESS' && r.out_dir !== '-' ? (
-                        <button className="btn btn-sm" onClick={() => onOpenReportFolder(r.out_dir.split(/[\\/]/).pop() || '')}>
-                          {r.out_dir.split(/[\\/]/).pop()}
-                        </button>
-                      ) : r.error || r.out_dir}
-                    </td>
-                  </tr>
-                ))}
+                {results.map((r, idx) => {
+                  const canDl = r.status === 'SUCCESS' && r.out_dir !== '-' && r.unit_type !== 'DOWNLOAD-ONLY';
+                  const folderName = canDl ? (r.out_dir.split(/[\\/]/).pop() || '') : '';
+                  return (
+                    <tr key={idx}>
+                      <td className="mono">{r.sn}</td>
+                      <td>{r.unit_type}</td>
+                      <td className="mono">{r.controller}</td>
+                      <td className="mono">{r.cycle_time}</td>
+                      <td><span className={`pill ${r.status === 'SUCCESS' ? 'pill-ok' : 'pill-err'}`}>{r.status}</span></td>
+                      <td className="mono" style={{ fontSize: '0.76rem' }}>
+                        {canDl && folderName ? (
+                          <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                            <button type="button" className="btn btn-sm" onClick={() => onOpenReportFolder(folderName)}>
+                              {folderName}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-icon"
+                              title={t(lang, 'quickDownloadZip')}
+                              aria-label={t(lang, 'quickDownloadZip')}
+                              disabled={downloadingKey !== null}
+                              onClick={() => void handleDownloadOne(folderName)}
+                            >
+                              <Download size={14} />
+                            </button>
+                          </div>
+                        ) : r.error || r.out_dir}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

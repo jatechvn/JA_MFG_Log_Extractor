@@ -76,7 +76,7 @@ export function MesLoginModal({
 
   const handleLogin = async () => {
     if (!username.trim() || !password) {
-      setMsg({ ok: false, text: 'Vui lòng nhập đầy đủ tài khoản và mật khẩu.' });
+      setMsg({ ok: false, text: t(lang, 'mesErrCredentials') });
       return;
     }
     setBusy(true);
@@ -115,8 +115,8 @@ export function MesLoginModal({
       setMsg({
         ok: st.logged_in,
         text: st.logged_in
-          ? `Phiên hợp lệ: ${st.account || st.username}`
-          : 'Phiên MES đã hết hạn hoặc chưa đăng nhập.',
+          ? `${t(lang, 'mesSessionValid')}: ${st.account || st.username}`
+          : t(lang, 'mesSessionExpired'),
       });
     } catch (e: any) {
       setMsg({ ok: false, text: e.message || String(e) });
@@ -127,11 +127,11 @@ export function MesLoginModal({
 
   const handleBrowserSync = async () => {
     setSyncing(true);
-    setMsg({ ok: true, text: 'Đang kiểm tra / mở trình duyệt CloudMES để lấy token...' });
+    setMsg({ ok: true, text: t(lang, 'mesBrowserSyncing') });
     try {
       const st = await api.mesBrowserSync({ wait_sec: 45, launch_browser: true });
       onStatusChanged(st);
-      setMsg({ ok: true, text: `Đã đồng bộ token MES: ${st.account || st.username}` });
+      setMsg({ ok: true, text: `${t(lang, 'mesBrowserSynced')}: ${st.account || st.username}` });
     } catch (e: any) {
       setMsg({ ok: false, text: e.message || String(e) });
     } finally {
@@ -146,7 +146,7 @@ export function MesLoginModal({
       const st = await api.mesLogout(clearSavedOnLogout);
       onStatusChanged(st);
       setClearSavedOnLogout(false);
-      setMsg({ ok: true, text: 'Đã đăng xuất khỏi CloudMES.' });
+      setMsg({ ok: true, text: t(lang, 'mesLoggedOutMsg') });
     } catch (e: any) {
       setMsg({ ok: false, text: e.message || String(e) });
     } finally {
@@ -264,7 +264,7 @@ export function MesLoginModal({
                 className="input mono"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="VD: V0912345"
+                placeholder={t(lang, 'mesAccountPlaceholder')}
                 onKeyDown={(e) => e.key === 'Enter' && void handleLogin()}
               />
             </div>

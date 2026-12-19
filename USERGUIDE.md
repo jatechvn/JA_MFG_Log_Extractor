@@ -1,8 +1,18 @@
-# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.9.1
+# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.9.2
 
 Tài liệu hướng dẫn chi tiết các thao tác vận hành, cấu hình kết nối từ xa (Indirect Bridge) và sử dụng công cụ **JA_MFG_Log_Extractor** dành cho kỹ sư kiểm thử (TE), kỹ sư sản xuất (PE), kỹ sư phân tích lỗi (FA) và nhân viên vận hành trạm test.
 
-### Thao tác mới trong v1.9.1
+### Thao tác mới trong v1.9.2
+
+- **Bảo mật & Độ tin cậy CloudMES (P0 #1, P0 #2, P1 #4, P2 #5)**:
+  - Chuyển tệp phiên MES sang `%LOCALAPPDATA%\JA_MFG_Log_Extractor\mes_session.json` (tự động di chuyển từ `reports/.mes_session.json` cũ), mã hóa DPAPI cho cả `token_enc` và `cookie_enc`, chặn đọc/liệt kê mọi tệp/thư mục ẩn (`.` prefix, HTTP 403) trong `/api/reports`.
+  - Bật xác thực TLS mặc định (`CERT_REQUIRED`), hỗ trợ `JA_MES_CA_BUNDLE` cho CA nội bộ.
+  - Chuẩn hóa 1 mốc thời gian hiệu lực duy nhất (`_extract_effective_ts()`), hiển thị `matched_criteria`/`latest_other_note`, và chống ghi đè các dòng đang nhập khi tra MES.
+- **Sơ đồ 82 Trạm (`ctp-line-map` v2.2.0) & Dán nhanh SN tại từng hàng (`📋`)**:
+  - Cập nhật `STATION_LINES` 4 cột (`Line 1–4` + `JUNO` đặt dưới `Line 4`), mặc định `all` quét 54 trạm active (`Line 1–3 + JUNO`), hỗ trợ phạm vi `line4`, `juno`, `line1-4`, `all82`.
+  - Nút `📋` cạnh từng hàng IP–SN hỗ trợ `Click` (thay thế) / `Ctrl+Click` / `Shift+Click` (nối thêm) và tự chuẩn hóa danh sách SN dán từ Excel.
+- **Đa ngôn ngữ VI / EN / ZH hoàn chỉnh, Cuộn mượt & Tải nhanh/Batch ZIP**:
+  - Xóa sạch chuỗi tiếng Việt cố định trong tất cả tab/modal; tự động cuộn mượt xuống kết quả khi SSE trích xuất xong; bổ sung nút tải `[⬇]` từng báo cáo và **`Download All (.zip)`** trên `RemoteTab`, `FleetTab`, `LocalBatchTab`.
 
 - **Tích hợp CloudMES Login & Tự động Tra IP Máy Test (`--mes-auto`, `--mes-login-browser`)**:
   - Hỗ trợ đăng nhập CloudMES (`SSO`, `CLOUDMES` + Captcha, hoặc `BROWSER` lấy token qua Chrome/Edge) ngay trên Web UI (`MesLoginModal`, nút `MES` trên HeaderBar) hoặc qua Headless CLI.
@@ -81,7 +91,7 @@ Khi khởi động, màn hình menu chính hiển thị 7 lựa chọn. Toàn b�
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────┐
-│  CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS) - v1.9.1  │
+│  CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS) - v1.9.2  │
 └─────────────────────────────────────────────────────────────────────┘
 
 Vui lòng chọn chế độ làm việc:

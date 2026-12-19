@@ -3,7 +3,7 @@ CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG MFG (IO, CHASSIS & PSU UNITS)
 ================================================================================
 Tên dự án      : JA_MFG_Log_Extractor
 Tên ứng dụng   : Manufacturing Log Extractor (Web UI & Headless CLI — IO, IOM, Chassis, Fan, PSU & HPE MSA 2070)
-Phiên bản      : 1.9.1
+Phiên bản      : 1.9.2
 Ngày phát hành : 2026-12-19
 Bản quyền      : (C) 2026 JA-Tech System / Foxconn CESBG Vietnam
 
@@ -16,34 +16,32 @@ W47DG/7PNTN/F8JVR, Fan 5U 11JVX, PSU 2U DYJW5 & PSU 5U 0R4C4, cùng toàn bộ h
 HPE MSA 2070 / JBOD: P61070-001, P61071-001, P61073-001, P71558-001, S1H41-62001,
 S1H42-62001, S1H44-62001, S1H47-62001, S1H48-62001, S1H54-62001, S1H55-62001, S3T80-62001).
 
-TÍNH NỔI BẬT (v1.9.1):
-1. Tích hợp CloudMES Login & Tự động Tra IP Máy Test (`--mes-auto`, `--mes-login-browser`):
-   - `module/mes_client.py` (0 thư viện ngoài): Hỗ trợ đăng nhập `SSO` / `CLOUDMES` (+ Captcha) /
-     `BROWSER`, lưu phiên tại `reports/.mes_session.json` (DPAPI Windows cho `saved_password`),
-     tự động đăng nhập lại ngầm khi HTTP 401.
-   - `resolve_sn_test_host()`: Tự động ánh xạ hostname xưởng (`vnmctp116188` -> `172.19.116.188`)
-     ưu tiên bản ghi `PASS` mới nhất khớp stage mặc định (`jbod_cto` / `rbod_fin2`).
-   - `module/mes_browser.py`: Mở Chrome/Edge hoặc bắt tab `vncmes.ces.myfiinet.com` qua CDP +
-     WebSocket RFC-6455 stdlib để lấy token trực tiếp.
-   - Web UI (`MesLoginModal`, nút `MES` trên HeaderBar, nút **Tra IP MES**, hỗ trợ bỏ trống ô IP
-     trên `RemoteTab` chạy 2 pha SSE `mes_resolve -> search`) & Headless CLI (`--mes-auto`,
-     `--mes-login-browser`, tự kích hoạt khi truyền `--sn` không kèm `--ip`).
-   - Phân quyền LAN: Chỉ Localhost hoặc Admin mới được đăng nhập/đăng xuất/browser-sync MES;
-     máy khách trong LAN dùng chung phiên MES đã lưu để tra IP an toàn.
-2. Giao diện Web UI Hiện đại Mặc định (React 18 + Vite 5 + TypeScript) & Web Backend Stdlib:
-   - Mở mặc định tại cổng 8765 (`0.0.0.0:8765` chia sẻ LAN kèm bảo vệ Admin `FT`/`123`, hoặc `--local-only`).
-   - Hỗ trợ đa ngôn ngữ `VI / EN / ZH`, Light/Dark theme, chế độ `lite`, `Ctrl+K` Command Palette,
-     header 1 hàng cố định co icon, bộ tô màu cú pháp log kiểu VS Code, nhiều hàng IP–SN (`+`/`-`),
-     và bộ phân tích dải IP/SN (`188 ~ 190`, `1VAD4YB005 ~ 008`).
-3. Bộ Kiểm Thử Toàn Diện (175/175 Unit Tests Pass):
-   - Bổ sung `tests/test_mes_client.py` và 3 integration tests MES trong `tests/test_web_api.py`,
-     đạt 175/175 tests OK + `vite build` sạch.
-4. Kế thừa Trọn vẹn Hệ sinh thái Thiết bị, Lọc Thông minh & Fleet Scan (v1.9.0 / v1.8.8):
-   - Đầy đủ bộ 4 Controller HPE MSA, lọc `rbod_fin2`/`jbod_cto` + `PASS`, đọc `.zip` từ xa,
-     `--fleet-scan`, Selective Fast Fetch, phân tích Cycle Time và đối soát Golden Sample.
+TÍNH NỔI BẬT (v1.9.2):
+1. Bảo mật & Độ tin cậy CloudMES (P0 #1, P0 #2, P1 #4, P2 #5):
+   - Di chuyển tệp phiên MES sang `%LOCALAPPDATA%\JA_MFG_Log_Extractor\mes_session.json`
+     (tự động migrate & xóa file cũ), mã hóa DPAPI cho cả `token_enc` và `cookie_enc`,
+     chặn đọc/liệt kê mọi file/thư mục ẩn (`.` prefix, HTTP 403) trong `/api/reports`.
+   - Bật xác thực TLS mặc định (`CERT_REQUIRED` + `check_hostname=True`), hỗ trợ
+     `JA_MES_CA_BUNDLE` cho CA nội bộ.
+   - Chuẩn hóa 1 mốc thời gian hiệu lực duy nhất (`_extract_effective_ts()`), bổ sung
+     `matched_criteria`/`latest_other_note` và chống ghi đè thao tác đang nhập khi tra MES.
+2. Sơ đồ 82 Trạm (`ctp-line-map` v2.2.0) & Dán nhanh SN tại từng hàng (`📋`):
+   - Cập nhật `STATION_LINES` 4 cột (`Line 1–4` + `JUNO` đặt dưới `Line 4`), mặc định
+     quét 54 trạm active (`Line 1–3 + JUNO`), hỗ trợ `line4`, `juno`, `line1-4`, `all82`.
+   - Thêm nút dán nhanh `📋` tại từng hàng IP–SN (`Click` thay thế, `Ctrl+Click`/`Shift+Click`
+     nối thêm), tự chuẩn hóa danh sách SN dán từ Excel.
+3. Đa ngôn ngữ VI / EN / ZH hoàn chỉnh, Cuộn mượt & Tải nhanh/Batch ZIP:
+   - Chuẩn hóa 100% chuỗi giao diện sang `t(lang, ...)` (0 chuỗi tiếng Việt fix cứng).
+   - Cuộn mượt ease-out quartic `720ms` kèm viền sáng `.results-highlight` khi trích xuất xong.
+   - Bổ sung `GET /api/reports/download` & `POST /api/reports/download-batch` (stdlib `zipfile`,
+     giới hạn 100 MB, chặn traversal & dotfile 403) cùng nút `[⬇]` và `Download All (.zip)`
+     trên cả 3 tab `RemoteTab`, `FleetTab`, `LocalBatchTab`.
+4. Kế thừa Trọn vẹn CloudMES Auto-IP, Web UI Mặc định & Bộ Kiểm Thử (176/176 Unit Tests Pass):
+   - Đầy đủ bộ 4 Controller HPE MSA, lọc `rbod_fin2`/`jbod_cto` + `PASS`, `--fleet-scan`,
+     `--mes-auto`, `--mes-login-browser`, Selective Fast Fetch, Cycle Time & Golden Sample Diff.
 
 CÔNG NGHỆ SỬ DỤNG:
-- Backend: Python 3.10+ stdlib (`http.server`, `ThreadingHTTPServer`, SSE, PBKDF2-HMAC-SHA256, CDP WebSocket) + `paramiko`.
+- Backend: Python 3.10+ stdlib (`http.server`, `ThreadingHTTPServer`, SSE, PBKDF2-HMAC-SHA256, CDP WebSocket, `zipfile`) + `paramiko`.
 - Frontend: React 18, TypeScript, Vite 5 (0 thư viện UI nặng).
 - Kết nối từ xa: Paramiko SSH / SFTP, Indirect Jump-Host Bridge (`BridgeSessionPool`, `direct-tcpip` & WinRM TCP Proxy).
 - Đóng gói: Portable ZIP Package tích hợp sẵn `web/dist/` & `python_runtime` Portable.

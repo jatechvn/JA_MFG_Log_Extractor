@@ -49,7 +49,7 @@ from module.reporting import (
 
 APP_NAME = "JA_MFG_Log_Extractor"
 APP_TITLE = "CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS)"
-APP_VERSION = "1.9.1"
+APP_VERSION = "1.9.2"
 APP_BUILD = "0"
 
 # Enable UTF-8 & ANSI escape sequences on Windows console
@@ -184,7 +184,14 @@ def _run_cli_mes_auto(args):
         if item.get("ok") and item.get("ip"):
             ip = item["ip"]
             host_groups.setdefault(ip, []).append(sn_tok)
-            note = f" ({item['fallback_note']})" if item.get("fallback_note") else ""
+            notes = []
+            if item.get("matched_criteria"):
+                notes.append(item["matched_criteria"])
+            if item.get("fallback_note"):
+                notes.append(item["fallback_note"])
+            if item.get("latest_other_note"):
+                notes.append(item["latest_other_note"])
+            note = f" ({' | '.join(notes)})" if notes else ""
             print(
                 f"  {Color.GREEN}✓{Color.RESET} {sn_tok} -> {item.get('test_host') or '-'} -> {ip} "
                 f"[{item.get('process_code') or '-'} / {item.get('test_result') or '-'} / {item.get('test_end_date') or '-'}]{note}"

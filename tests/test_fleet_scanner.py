@@ -43,10 +43,18 @@ class FleetScannerTest(unittest.TestCase):
 
     def test_resolve_fleet_target_ips(self):
         all_active, desc = resolve_fleet_target_ips("all")
-        self.assertEqual(len(all_active), 52)
-        self.assertIn("52", desc)
-        all_60, _ = resolve_fleet_target_ips("all-stations")
+        self.assertEqual(len(all_active), 54)
+        self.assertIn("54", desc)
+        l13, _ = resolve_fleet_target_ips("line1-3")
+        self.assertEqual(len(l13), 52)
+        all_82, _ = resolve_fleet_target_ips("all-stations")
+        self.assertEqual(len(all_82), 82)
+        all_82_alias, _ = resolve_fleet_target_ips("all82")
+        self.assertEqual(len(all_82_alias), 82)
+        all_60, _ = resolve_fleet_target_ips("all60")
         self.assertEqual(len(all_60), 60)
+        l14, _ = resolve_fleet_target_ips("line1-4")
+        self.assertEqual(len(l14), 80)
 
         l3, _ = resolve_fleet_target_ips("line3")
         self.assertEqual(len(l3), 20)
@@ -54,6 +62,14 @@ class FleetScannerTest(unittest.TestCase):
 
         l1, _ = resolve_fleet_target_ips("l1")
         self.assertEqual(len(l1), 16)
+
+        l4, _ = resolve_fleet_target_ips("line4")
+        self.assertEqual(len(l4), 20)
+        self.assertIn("172.19.116.120", l4)
+        self.assertIn("172.19.116.101", l4)
+
+        juno, _ = resolve_fleet_target_ips("juno")
+        self.assertEqual(juno, ["172.19.116.161", "172.19.116.162"])
 
         rng, _ = resolve_fleet_target_ips("172-175")
         self.assertEqual(

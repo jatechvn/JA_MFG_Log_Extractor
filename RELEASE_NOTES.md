@@ -1,24 +1,23 @@
-TAG=v1.9.1
-TITLE=JA_MFG_Log_Extractor v1.9.1 — Tích hợp CloudMES Login & Tự động Tra IP Máy Test từ SN (Web UI + Headless CLI)
+TAG=v1.9.2
+TITLE=JA_MFG_Log_Extractor v1.9.2 — Bảo mật CloudMES (DPAPI + TLS), Sơ đồ 82 trạm (Line 1–4 + JUNO), Dán nhanh SN & Tải Báo cáo ZIP
 BODY=
-## JA_MFG_Log_Extractor v1.9.1 — Tích hợp CloudMES Login & Tự động Tra IP Máy Test
+## JA_MFG_Log_Extractor v1.9.2 — Bảo mật CloudMES, Sơ đồ 82 Trạm & Tải Báo cáo ZIP
 
-Bản phát hành **v1.9.1** tích hợp hoàn chỉnh **CloudMES Login & Auto-IP Resolution** (0 dependency ngoài) vào cả Web UI và Headless CLI, cho phép tra cứu tự động IP máy test từ Serial Number mà không cần nhớ địa chỉ trạm.
+Bản phát hành **v1.9.2** gia cố toàn diện **bảo mật & độ tin cậy CloudMES** (DPAPI token/cookie, tách file phiên ra `%LOCALAPPDATA%`, bật TLS mặc định, chuẩn hóa mốc thời gian hiệu lực), cập nhật **Sơ đồ 82 trạm (`ctp-line-map` v2.2.0)**, bổ sung **nút dán nhanh SN `📋`**, **cuộn mượt xuống kết quả**, **tải nhanh & tải hàng loạt báo cáo `.zip`**, và hoàn thiện **đa ngôn ngữ VI/EN/ZH**.
 
-### 🌟 Điểm nổi bật trong v1.9.1:
-- **Tích hợp CloudMES Backend Stdlib (`module/mes_client.py`, `module/mes_browser.py`, `module/web_handlers_mes.py`)**:
-  - Hỗ trợ 3 phương thức đăng nhập: `SSO`, `CLOUDMES` (+ Captcha), và `BROWSER` (tự động mở Chrome/Edge hoặc bắt tab `vncmes.ces.myfiinet.com` qua CDP + WebSocket RFC-6455 stdlib để lấy token).
-  - Lưu phiên an toàn tại `reports/.mes_session.json` (mã hóa DPAPI Windows cho `saved_password`, không lộ token/password qua API), tự động đăng nhập lại ngầm khi gặp HTTP 401.
-  - `parse_testhost_to_ip()` ánh xạ chính xác hostname xưởng (`vnmctp116188` -> `172.19.116.188`, `vnmctp188`, `fvnmbft11611`, `vnmctp11699`, IPv4, UNC path).
-  - `resolve_sn_test_host()` ưu tiên bản ghi `PASS` mới nhất khớp stage mặc định (`jbod_cto` / `rbod_fin2`), sau đó fallback PASS mới nhất / bản mới nhất.
-  - Phân quyền LAN: Mọi máy trong LAN dùng chung phiên MES để tra IP và tìm log; chỉ Localhost hoặc Admin mới được đăng nhập/đăng xuất/browser-sync MES.
-- **Web UI (`RemoteTab`, `HeaderBar`, `MesLoginModal`)**:
-  - Nút `MES` trên `HeaderBar` mở modal đăng nhập & quản lý phiên MES.
-  - Hỗ trợ **bỏ trống ô IP** trên `RemoteTab` (chạy 2 pha SSE: `mes_resolve` -> `search`) hoặc bấm nút **Tra IP MES**, hiển thị badge `MES: <host> • <stage> • <result>`.
-- **Headless CLI (`--mes-auto`, `--mes-login-browser`)**:
-  - Bổ sung `--mes-auto` (tự động kích hoạt khi truyền `--sn` không kèm `--ip`/local flags) và `--mes-login-browser`.
-- **Bộ Kiểm Thử Toàn Diện (175/175 Unit Tests Pass + Vite Build)**:
-  - Bổ sung `tests/test_mes_client.py` (14 tests) và 3 tests MES trong `tests/test_web_api.py`, đạt 175/175 OK.
+### 🌟 Điểm nổi bật trong v1.9.2:
+- **Bảo mật & Độ tin cậy CloudMES (`module/mes_client.py`, `module/web_handlers_reports.py`)**:
+  - Di chuyển tệp phiên mặc định sang `%LOCALAPPDATA%\JA_MFG_Log_Extractor\mes_session.json` (tự động migrate & xóa file cũ), mã hóa DPAPI cho cả `token_enc` và `cookie_enc`, chặn đọc/liệt kê mọi file/thư mục ẩn (`.` prefix, HTTP 403) trong `/api/reports`.
+  - Bật xác thực TLS mặc định (`CERT_REQUIRED` + `check_hostname=True`), hỗ trợ `JA_MES_CA_BUNDLE` cho CA nội bộ.
+  - Chuẩn hóa 1 mốc thời gian hiệu lực duy nhất (`_extract_effective_ts()`), hiển thị `matched_criteria` / `latest_other_note`, và chống ghi đè thao tác đang nhập khi tra MES.
+- **Sơ đồ 82 Trạm (`ctp-line-map` v2.2.0) & Dán nhanh SN (`📋`)**:
+  - Cập nhật `STATION_LINES` 4 cột (`Line 1–4` + `JUNO` đặt dưới `Line 4`), mặc định `all` quét 54 trạm active (`Line 1–3 + JUNO`), bổ sung phạm vi `line4`, `juno`, `line1-4`, `all82`.
+  - Nút dán nhanh `📋` tại từng hàng IP–SN (`Click` thay thế, `Ctrl+Click`/`Shift+Click` nối thêm), tự chuẩn hóa danh sách SN dán từ Excel.
+- **Tải nhanh & Tải toàn bộ Báo cáo `.zip` + Cuộn mượt + Đa ngôn ngữ VI/EN/ZH**:
+  - Thêm `GET /api/reports/download` & `POST /api/reports/download-batch` (stdlib `zipfile`, giới hạn 100 MB, chặn dotfile/traversal 403) cùng nút `[⬇]` và **`Download All (.zip)`** trên `RemoteTab`, `FleetTab`, `LocalBatchTab`.
+  - Cuộn mượt ease-out quartic `720ms` kèm `.results-highlight` khi trích xuất SSE hoàn tất; chuyển 100% chuỗi giao diện sang `t(lang, ...)`.
+- **Bộ Kiểm Thử Toàn Diện (176/176 Unit Tests Pass + Vite Build)**:
+  - Toàn bộ 176 unit tests (bao gồm 16 tests Web API & tải ZIP) đạt 100% OK.
 
 ### Cài đặt & Sử dụng:
-Giải nén gói `JA_MFG_Log_Extractor_v1.9.1_Windows_x64.zip`, sao chép `config_sample.json` thành `config.json` nếu chưa có, và nhấp đúp `Chay_Tool_Log.bat` để mở Web UI hoặc truyền cờ Headless CLI qua dòng lệnh.
+Giải nén gói `JA_MFG_Log_Extractor_v1.9.2_Windows_x64.zip`, sao chép `config_sample.json` thành `config.json` nếu chưa có, và nhấp đúp `Chay_Tool_Log.bat` để mở Web UI hoặc truyền cờ Headless CLI qua dòng lệnh.

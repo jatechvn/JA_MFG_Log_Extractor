@@ -124,8 +124,9 @@ class WebBackendApiTests(unittest.TestCase):
 
         st, stations = _http_json(f"{self.base_url}/api/system/stations")
         self.assertEqual(st, 200)
-        self.assertEqual(len(stations["lines"]), 3)
-        self.assertEqual(stations["total_stations"], 60)
+        self.assertEqual(len(stations["lines"]), 5)
+        self.assertEqual(stations["total_stations"], 82)
+        self.assertEqual(stations["active_stations"], 54)
 
         st, catalog = _http_json(f"{self.base_url}/api/system/catalog")
         self.assertEqual(st, 200)
@@ -296,6 +297,83 @@ class WebBackendApiTests(unittest.TestCase):
             bad_q = urllib.parse.urlencode({"folder": "..", "file": "config.json"})
             st_bad, _ = _http_json(f"{self.base_url}/api/reports/read?{bad_q}")
             self.assertEqual(st_bad, 403)
+
+            # P0 #1: Hidden dotfiles and dotdirs must never be listed or read
+            (self.reports_dir / ".mes_session.json").write_text('{"token":"SECRET"}', encoding="utf-8")
+            hidden_dir = self.reports_dir / ".hidden"
+            hidden_dir.mkdir()
+            (hidden_dir / "secret.txt").write_text("SECRET", encoding="utf-8")
+            (unit / ".secret.json").write_text('{"k":"v"}', encoding="utf-8")
+
+            st_lst, lst2 = _http_json(f"{self.base_url}/api/reports")
+            self.assertEqual(st_lst, 200)
+            self.assertEqual(lst2["root_files"], [])
+            self.assertEqual([f["name"] for f in lst2["folders"]], ["P61070-001_TESTSN"])
+            self.assertEqual([f["name"] for f in lst2["folders"][0]["files"]], ["FW_TESTSN.txt"])
+
+            for bad_params in (
+                {"file": ".mes_session.json"},
+                {"folder": ".hidden", "file": "secret.txt"},
+                {"folder": "P61070-001_TESTSN", "file": ".secret.json"},
+            ):
+                st_h, _ = _http_json(f"{self.base_url}/api/reports/read?{urllib.parse.urlencode(bad_params)}")
+                self.assertEqual(st_h, 403, msg=f"Expected 403 for {bad_params}")
+
+    def test_reports_download_single_and_batch_zip_and_dotfile_blocked(self):
+        import io
+        import zipfile
+
+        unit_a = self.reports_dir / "UNIT_A"
+        unit_b = self.reports_dir / "UNIT_B"
+        hidden_dir = self.reports_dir / ".hidden_dl"
+        unit_a.mkdir()
+        unit_b.mkdir()
+        hidden_dir.mkdir()
+        (unit_a / "FW_A.txt").write_bytes(b"FW_DATA_A\r\n")
+        (unit_a / "VPD_A.txt").write_bytes(b"VPD_DATA_A\r\n")
+        (unit_a / ".secret.txt").write_bytes(b"MUST_NOT_LEAK")
+        (unit_b / "FW_B.txt").write_bytes(b"FW_DATA_B\r\n")
+        (hidden_dir / "x.txt").write_bytes(b"SECRET")
+
+        with patch("module.web_handlers_reports.get_default_reports_dir", return_value=str(self.reports_dir)):
+            # Single folder ZIP
+            q = urllib.parse.urlencode({"folder": "UNIT_A"})
+            with urllib.request.urlopen(f"{self.base_url}/api/reports/download?{q}", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("Content-Type"), "application/zip")
+                self.assertIn("UNIT_A.zip", resp.headers.get("Content-Disposition", ""))
+                raw_zip = resp.read()
+            with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
+                names = set(zf.namelist())
+                self.assertEqual(names, {"UNIT_A/FW_A.txt", "UNIT_A/VPD_A.txt"})
+                self.assertEqual(zf.read("UNIT_A/FW_A.txt"), b"FW_DATA_A\r\n")
+
+            # Batch multi-folder ZIP
+            req = urllib.request.Request(
+                f"{self.base_url}/api/reports/download-batch",
+                data=json.dumps({"folders": ["UNIT_A", "UNIT_B", "UNIT_A"]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("Content-Type"), "application/zip")
+                batch_zip = resp.read()
+            with zipfile.ZipFile(io.BytesIO(batch_zip)) as zf:
+                names = set(zf.namelist())
+                self.assertEqual(names, {"UNIT_A/FW_A.txt", "UNIT_A/VPD_A.txt", "UNIT_B/FW_B.txt"})
+
+            # Traversal and dotfiles must be rejected with 403
+            for bad_folder in (".hidden_dl", "..", "../UNIT_A"):
+                bad_q = urllib.parse.urlencode({"folder": bad_folder})
+                st_bad, _ = _http_json(f"{self.base_url}/api/reports/download?{bad_q}")
+                self.assertEqual(st_bad, 403, msg=f"Expected 403 for {bad_folder}")
+                st_bad_b, _ = _http_json(
+                    f"{self.base_url}/api/reports/download-batch",
+                    method="POST",
+                    body={"folders": ["UNIT_A", bad_folder]},
+                )
+                self.assertEqual(st_bad_b, 403, msg=f"Expected 403 batch for {bad_folder}")
 
     def test_verify_sample_structured_match_and_diff(self):
         gen = self.tmp_dir / "gen"

@@ -99,6 +99,9 @@ class FilteredFleetResult:
 
 
 def _short_line_code(line_label: str) -> str:
+    low = (line_label or "").lower()
+    if "juno" in low:
+        return "JN"
     m = re.search(r"(\d+)", line_label or "")
     return f"L{m.group(1)}" if m else "IP"
 
@@ -159,7 +162,16 @@ def resolve_fleet_target_ips(
 
     cleaned = (raw_scope or "").strip()
     low = cleaned.lower()
-    if not cleaned or low in ("all", "lines", "line1-3", "l1-3"):
+    if not cleaned or low in ("all", "lines"):
+        ips = (
+            _collect_line_ips("Line 3", ip_prefix)
+            + _collect_line_ips("Line 2", ip_prefix)
+            + _collect_line_ips("Line 1", ip_prefix)
+            + _collect_line_ips("JUNO", ip_prefix, include_inactive=True)
+        )
+        return list(dict.fromkeys(ips)), f"Line 1–3 & JUNO ({len(ips)} trạm active)"
+
+    if low in ("line1-3", "l1-3"):
         ips = (
             _collect_line_ips("Line 3", ip_prefix)
             + _collect_line_ips("Line 2", ip_prefix)
@@ -167,13 +179,32 @@ def resolve_fleet_target_ips(
         )
         return list(dict.fromkeys(ips)), f"Line 1–3 ({len(ips)} trạm active)"
 
-    if low in ("all-stations", "all60"):
+    if low in ("all-stations", "all82"):
+        ips = (
+            _collect_line_ips("Line 4", ip_prefix, include_inactive=True)
+            + _collect_line_ips("Line 3", ip_prefix, include_inactive=True)
+            + _collect_line_ips("Line 2", ip_prefix, include_inactive=True)
+            + _collect_line_ips("Line 1", ip_prefix, include_inactive=True)
+            + _collect_line_ips("JUNO", ip_prefix, include_inactive=True)
+        )
+        return list(dict.fromkeys(ips)), f"Line 1–4 & JUNO tất cả ({len(ips)} trạm)"
+
+    if low == "all60":
         ips = (
             _collect_line_ips("Line 3", ip_prefix, include_inactive=True)
             + _collect_line_ips("Line 2", ip_prefix, include_inactive=True)
             + _collect_line_ips("Line 1", ip_prefix, include_inactive=True)
         )
         return list(dict.fromkeys(ips)), f"Line 1–3 tất cả ({len(ips)} trạm)"
+
+    if low in ("line1-4", "l1-4"):
+        ips = (
+            _collect_line_ips("Line 4", ip_prefix, include_inactive=True)
+            + _collect_line_ips("Line 3", ip_prefix, include_inactive=True)
+            + _collect_line_ips("Line 2", ip_prefix, include_inactive=True)
+            + _collect_line_ips("Line 1", ip_prefix, include_inactive=True)
+        )
+        return list(dict.fromkeys(ips)), f"Line 1–4 ({len(ips)} trạm)"
 
     ips: List[str] = []
     norm_cleaned = re.sub(r"\s*(?:~|\.\.)\s*", "~", cleaned)
@@ -190,6 +221,10 @@ def resolve_fleet_target_ips(
             ips.extend(_collect_line_ips("Line 2", ip_prefix))
         elif tok_low in ("line3", "l3"):
             ips.extend(_collect_line_ips("Line 3", ip_prefix))
+        elif tok_low in ("line4", "l4"):
+            ips.extend(_collect_line_ips("Line 4", ip_prefix, include_inactive=True))
+        elif tok_low == "juno":
+            ips.extend(_collect_line_ips("JUNO", ip_prefix, include_inactive=True))
         elif "-" in tok or "~" in tok or ".." in tok:
             ips.extend(_expand_ip_range_token(tok, ip_prefix))
         else:

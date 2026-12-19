@@ -13,12 +13,36 @@ from typing import Any, Dict, List, Optional, Tuple
 
 DEFAULT_STATION_OCTET3 = "116"
 
-# Sơ đồ 3 Line (10 hàng x 2 cột mỗi Line) theo đúng bố cục thực tế tại xưởng:
+# Sơ đồ 4 Line + JUNO theo chuẩn thực tế tại xưởng (ctp-line-map v2.2.0 — 82 trạm):
+# Thứ tự hiển thị trái -> phải: Line 4 (Waiting) | Line 3 | Line 2 | Line 1; JUNO (.161/.162) đặt dưới Line 4.
 # Mỗi phần tử là (octet_4, style)
-# style: "pink" | "green" | "blue" | "amber" | "dim" (inactive/xám mờ)
+# style: "pink" | "green" | "blue" | "amber" | "dim" (inactive/waiting)
 STATION_LINES: List[Dict[str, Any]] = [
     {
+        "code": "L4",
+        "name": "Line 4",
+        "waiting": True,
+        "standalone": False,
+        "active_Summary": "Wait 20",
+        "rows": [
+            ((120, "dim"), (119, "dim")),
+            ((118, "dim"), (117, "dim")),
+            ((116, "dim"), (115, "dim")),
+            ((114, "dim"), (113, "dim")),
+            ((112, "dim"), (111, "dim")),
+            ((110, "dim"), (109, "dim")),
+            ((108, "dim"), (107, "dim")),
+            ((106, "dim"), (105, "dim")),
+            ((104, "dim"), (103, "dim")),
+            ((102, "dim"), (101, "dim")),
+        ],
+    },
+    {
+        "code": "L3",
         "name": "Line 3",
+        "waiting": False,
+        "standalone": False,
+        "baseline_octet": 188,
         "active_Summary": "20/20",
         "rows": [
             ((188, "pink"), (189, "pink")),
@@ -34,8 +58,11 @@ STATION_LINES: List[Dict[str, Any]] = [
         ],
     },
     {
+        "code": "L2",
         "name": "Line 2",
-        "active_Summary": "16/20",
+        "waiting": False,
+        "standalone": False,
+        "active_Summary": "16/22",
         "rows": [
             ((160, "amber"), (159, "amber")),
             ((158, "amber"), (157, "amber")),
@@ -47,14 +74,16 @@ STATION_LINES: List[Dict[str, Any]] = [
             ((146, "amber"), (145, "amber")),
             ((144, "amber"), (143, "blue")),
             ((142, "pink"), (141, "green")),
+            ((140, "dim"), (139, "dim")),
         ],
     },
     {
+        "code": "L1",
         "name": "Line 1",
-        "active_Summary": "16/20",
+        "waiting": False,
+        "standalone": False,
+        "active_Summary": "16/18",
         "rows": [
-            ((140, "dim"), (139, "dim")),
-            ((138, "dim"), (137, "dim")),
             ((136, "amber"), (135, "amber")),
             ((134, "amber"), (133, "amber")),
             ((132, "amber"), (131, "amber")),
@@ -63,29 +92,48 @@ STATION_LINES: List[Dict[str, Any]] = [
             ((126, "amber"), (125, "amber")),
             ((124, "amber"), (123, "amber")),
             ((122, "amber"), (121, "amber")),
+            ((138, "dim"), (137, "dim")),
+        ],
+    },
+    {
+        "code": "JUNO",
+        "name": "JUNO",
+        "waiting": False,
+        "standalone": True,
+        "active_Summary": "2/2",
+        "rows": [
+            ((161, "blue"), (162, "blue")),
         ],
     },
 ]
 
 
 def get_station_lookup(ip_prefix: Optional[str] = None, octet3: str = DEFAULT_STATION_OCTET3) -> Dict[int, Dict[str, Any]]:
-    """Trả về bảng tra cứu nhanh theo octet thứ 4 (121..199) trong sơ đồ trạm test."""
+    """Trả về bảng tra cứu nhanh theo octet thứ 4 (101..199) trong sơ đồ 82 trạm test."""
     if ip_prefix is None:
         from . import config
         ip_prefix = config.DEFAULT_IP_PREFIX
     lookup: Dict[int, Dict[str, Any]] = {}
     for line_idx, line_info in enumerate(STATION_LINES):
         line_name = line_info["name"]
+        line_code = line_info.get("code", "")
+        waiting = bool(line_info.get("waiting", False))
+        standalone = bool(line_info.get("standalone", False))
         summary = line_info["active_Summary"]
         for row_idx, pair in enumerate(line_info["rows"]):
             for sub_col_idx, (oct4, style) in enumerate(pair):
                 lookup[oct4] = {
                     "octet": oct4,
+                    "station_code": f"vnmctp{oct4}",
                     "full_ip": f"{ip_prefix}.{octet3}.{oct4}",
                     "line": line_name,
+                    "code": line_code,
+                    "waiting": waiting,
+                    "standalone": standalone,
+                    "baseline": oct4 == 188,
                     "line_summary": summary,
                     "style": style,
-                    "active": style != "dim",
+                    "active": (not waiting) and (style != "dim"),
                     "line_idx": line_idx,
                     "row_idx": row_idx,
                     "sub_col_idx": sub_col_idx,

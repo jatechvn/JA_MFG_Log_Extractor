@@ -533,7 +533,7 @@ export function SettingsModal({
                 className="input mono"
                 value={catQuery}
                 onChange={(e) => setCatQuery(e.target.value)}
-                placeholder="Tìm PN, alias, family (VD: 0RPC73, P61070, MSA, 5U)..."
+                placeholder={t(lang, 'catalogSearchPlaceholder')}
               />
               <div className="table-wrap" style={{ maxHeight: '48vh' }}>
                 <table className="data-table">

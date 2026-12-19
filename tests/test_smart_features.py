@@ -150,16 +150,23 @@ class SmartUpgradeFeaturesTest(unittest.TestCase):
         self.assertEqual(len(char_lengths), 1, f"Độ dài ký tự không đồng nhất: {char_lengths}")
 
     def test_5_ip_map_and_clipboard_history_helpers(self):
-        """Kiểm tra sơ đồ 60 trạm 3 Line, chuẩn hóa IP 1/2/4 octet, Clipboard & RecentHistoryManager."""
+        """Kiểm tra sơ đồ 82 trạm (Line 1–4 & JUNO), chuẩn hóa IP 1/2/4 octet, Clipboard & RecentHistoryManager."""
         lookup = get_station_lookup()
-        self.assertEqual(len(lookup), 60)
+        self.assertEqual(len(lookup), 82)
         self.assertEqual(expand_ip(".174"), "172.19.116.174")
         self.assertEqual(expand_ip("174"), "172.19.116.174")
         self.assertEqual(expand_ip("116.174"), "172.19.116.174")
         self.assertEqual(expand_ip("116174"), "172.19.116.174")
         self.assertEqual(get_station_line_info("174")["line"], "Line 3")
         self.assertEqual(get_station_line_info(".143")["line"], "Line 2")
+        self.assertEqual(get_station_line_info("140")["line"], "Line 2")
+        self.assertEqual(get_station_line_info("139")["line"], "Line 2")
+        self.assertEqual(get_station_line_info("138")["line"], "Line 1")
         self.assertEqual(get_station_line_info("121")["line"], "Line 1")
+        self.assertEqual(get_station_line_info("120")["line"], "Line 4")
+        self.assertEqual(get_station_line_info("101")["line"], "Line 4")
+        self.assertEqual(get_station_line_info("161")["line"], "JUNO")
+        self.assertEqual(get_station_line_info("162")["line"], "JUNO")
 
         # Clipboard IP & SN detection
         self.assertEqual(detect_clipboard_ip("116.174"), "172.19.116.174")

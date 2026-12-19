@@ -630,6 +630,43 @@
   - `py_compile` pass; `python -B -m unittest discover -s tests` → **175/175 OK** (bổ sung `tests/test_mes_client.py` + 3 test MES trong `tests/test_web_api.py`); `cd web && npm run build` pass (442ms); `extract_mfg_logs.py --help` xác nhận cờ mới.
   - Chưa chạy live CloudMES/SSH trên mạng xưởng thật trong phiên test tự động này (đã mock đầy đủ HTTP/CDP/SSH).
 
+## CloudMES Review Fixes (P0 #1, P0 #2, P1 #4, P2 #5) — 2026-12-19
+
+- **P0 #1 — Bảo mật file phiên & chặn đọc dotfile**:
+  - [module/mes_client.py](../module/mes_client.py): Di chuyển file phiên mặc định ra ngoài `reports/` sang `%LOCALAPPDATA%\JA_MFG_Log_Extractor\mes_session.json` (tự động migrate & xóa file cũ `reports/.mes_session.json`), mã hóa DPAPI cho cả `token_enc` và `cookie_enc` (không còn plaintext `token`/`cookie` trên đĩa).
+  - [module/web_handlers_reports.py](../module/web_handlers_reports.py): Chặn liệt kê và đọc (HTTP 403) mọi file/thư mục bắt đầu bằng `.` trong `/api/reports` & `/api/reports/read`.
+- **P0 #2 — Bật xác thực TLS mặc định**:
+  - `_default_ssl_context()` bật `CERT_REQUIRED` + `check_hostname=True` theo mặc định; hỗ trợ `JA_MES_CA_BUNDLE` cho CA nội bộ và chỉ tắt TLS khi opt-in `JA_MES_INSECURE_SSL=1`.
+- **P1 #4 — Chuẩn hóa 1 mốc thời gian hiệu lực duy nhất**:
+  - `_extract_effective_ts()` + `_record_sort_key()` đảm bảo bản ghi chiều chỉ có `testStartDate` luôn đứng trên bản ghi sáng có `testEndDate`. Bổ sung `matched_criteria` và `latest_other_note` trên backend, CLI (`extract_mfg_logs.py`), và badge/tooltip ở `RemoteTab.tsx`.
+- **P2 #5 — Chống ghi đè thao tác đang nhập khi tra MES**:
+  - [web/src/ui/RemoteTab.tsx](../web/src/ui/RemoteTab.tsx): Đổi `onChangeRows` sang `Dispatch<SetStateAction<RemoteTargetRow[]>>`, gọi `api.mesResolve` song song kèm `lookupSeqRef`, và merge theo functional updater — giữ nguyên mọi dòng user đã sửa/thêm/xóa trong lúc chờ MES.
+- **Giữ nguyên Mục 3** theo thiết kế user đã chốt (máy LAN dùng chung phiên MES trên server để tra IP, chỉ Localhost/Admin mới login/logout/đổi tài khoản MES).
+- **Verification**: `py_compile` pass; `python -B -m unittest discover -s tests` → **176/176 OK** (`37.315s`); `cd web && npm run build` pass (`420ms`).
+
+## CTP Line Map v2.2.0 (82 Stations) & Per-Row Quick Paste SN — 2026-12-19
+
+- **Sơ đồ 82 trạm (`module/ip_utils.py`, `module/fleet_engine.py`, `StationMapGrid.tsx`, `chrome.css`, `FleetTab.tsx`)**:
+  - Cập nhật `STATION_LINES` theo chuẩn `ctp-line-map` v2.2.0: `Line 4 (Wait 20, .120–.101)` | `Line 3 (20/20, ★ .188)` | `Line 2 (16/22, chuyển .140/.139 từ Line 1)` | `Line 1 (16/18, .136–.121 + .138/.137)` + `JUNO (2/2, .161/.162 đặt dưới Line 4)`. Giữ nguyên trạng thái `dim` cho 8 ô inactive.
+  - Bổ sung metadata `code`, `waiting`, `standalone`, `station_code`, `baseline` trong `get_station_lookup()`.
+  - `resolve_fleet_target_ips()` mặc định `all` trả **54 trạm active** (`Line 1–3 + JUNO`), giữ tương thích ngược `line1-3` (52), `all60` (60), và bổ sung `line4` (20), `juno` (2), `line1-4` (80), `all82`/`all-stations` (82).
+  - Bố cục `.station-lines-grid` chuyển sang **4 cột** với `JUNO` nằm ngay dưới `Line 4`, tooltip hiển thị `vnmctp<NNN> • 172.19.116.<NNN>`.
+- **Nút dán nhanh SN tại từng hàng (`web/src/ui/RemoteTab.tsx`, `web/src/i18n/translations.ts`)**:
+  - Thêm nút `📋` ngay trước `+` `-` (`[📋] [+] [-]`), hỗ trợ `Click` (thay thế) & `Ctrl+Click`/`Shift+Click` (nối thêm), chuẩn hóa danh sách SN copy từ Excel (gom dòng, khử trùng, giữ nguyên dải `~` và `-` nội bộ).
+  - Đọc clipboard ưu tiên `navigator.clipboard.readText()`, fallback `api.clipboard()` ở local, và focus ô SN kèm hướng dẫn `Ctrl+V` nếu trình duyệt chặn qua HTTP LAN.
+- **Verification**: `py_compile` pass; `python -B -m unittest discover -s tests` → **176/176 OK** (`37.086s`); `cd web && npm run build` pass (`424ms`).
+
+## i18n Cleanup, Smooth Auto-Scroll to Results & Quick/Batch Report ZIP Download — 2026-12-19
+
+- **Đa ngôn ngữ VI / EN / ZH ([web/src/i18n/translations.ts](../web/src/i18n/translations.ts))**:
+  - Chuyển toàn bộ chuỗi tiếng Việt fix cứng trong `RemoteTab.tsx`, `FleetTab.tsx`, `LocalBatchTab.tsx`, `ReportsTab.tsx`, `MesLoginModal.tsx`, `SettingsModal.tsx`, `StationMapGrid.tsx` sang `t(lang, ...)` (quét regex tiếng Việt còn 0 chuỗi fix cứng).
+- **Cuộn mượt giảm tốc xuống phần Kết quả ([web/src/utils/smoothScroll.ts](../web/src/utils/smoothScroll.ts), [chrome.css](../web/src/styles/chrome.css))**:
+  - Ease-out quartic `720ms` (`1 - (1 - t)^4`) kèm viền sáng `.results-highlight`, tự hủy ngay khi người dùng cuộn/chạm/nhấn phím, tôn trọng `prefers-reduced-motion` và `data-perf="lite"`. Chỉ kích hoạt khi SSE `done` của Extract vừa xong (không cuộn khi reload).
+- **Tải nhanh & Tải toàn bộ báo cáo `.zip` ([module/web_handlers_reports.py](../module/web_handlers_reports.py), [module/web_server.py](../module/web_server.py), [api.ts](../web/src/services/api.ts))**:
+  - Thêm `GET /api/reports/download?folder=...` và `POST /api/reports/download-batch` (stdlib `zipfile`, giới hạn 100 MB, chuẩn hóa `from_long_path`, chặn `..` và mọi file/thư mục ẩn HTTP 403).
+  - Thêm nút tải nhanh `[⬇]` cạnh từng kết quả và nút **`Download All (.zip)`** cùng dòng tiêu đề trên cả 3 tab `RemoteTab`, `FleetTab`, `LocalBatchTab`.
+- **Verification**: `py_compile` pass; `npm run build` pass (`434ms`); `tests.test_web_api` **16/16 OK** (gồm test tải đơn/batch ZIP & chặn dotfile/traversal 403).
+
 ## Release v1.9.1 — 2026-12-19
 
 - **Phát hành v1.9.1 tích hợp CloudMES Login & Tự động Tra IP Máy Test (`--mes-auto`, `--mes-login-browser`)**:
@@ -637,3 +674,12 @@
 - **Bộ Kiểm Thử Toàn Diện**: 175 unit tests đạt 100% pass, `npm run build` (`web/`) sạch, `compileall` sạch, CLI help smoke test pass.
 - **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.9.1_Windows_x64.zip`, cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập vượt qua hoàn toàn.
 - **Tài liệu & Đồng bộ**: Đồng bộ `v1.9.1` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `web/package.json`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình `config.json` và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.
+
+## Release v1.9.2 — 2026-12-19
+
+- **Phát hành v1.9.2 — Bảo mật CloudMES (DPAPI + TLS), Sơ đồ 82 trạm (`ctp-line-map` v2.2.0), Dán nhanh SN & Tải Báo cáo ZIP**:
+  - Gia cố [module/mes_client.py](../module/mes_client.py) & [module/web_handlers_reports.py](../module/web_handlers_reports.py) (session `%LOCALAPPDATA%`, DPAPI token/cookie, TLS mặc định, chặn dotfile 403, chuẩn hóa mốc thời gian hiệu lực, chống ghi đè thao tác đang nhập).
+  - Cập nhật sơ đồ 82 trạm 4 cột (`Line 1–4` + `JUNO`), nút dán nhanh `📋`, cuộn mượt `720ms` ([smoothScroll.ts](../web/src/utils/smoothScroll.ts)), tải đơn/batch `.zip` (`/api/reports/download*`) và phủ 100% đa ngôn ngữ `VI/EN/ZH`.
+- **Bộ Kiểm Thử Toàn Diện**: 176 unit tests đạt 100% pass, `npm run build` (`web/`) sạch, `compileall` sạch, CLI help smoke test pass.
+- **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.9.2_Windows_x64.zip`, cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập vượt qua hoàn toàn.
+- **Tài liệu & Đồng bộ**: Đồng bộ `v1.9.2` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `web/package.json`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình `config.json` và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.

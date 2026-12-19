@@ -1,6 +1,6 @@
 # JA_MFG_Log_Extractor
 
-![Version](https://img.shields.io/badge/version-1.9.1-blue)
+![Version](https://img.shields.io/badge/version-1.9.2-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/license-Proprietary-orange)
@@ -36,8 +36,14 @@
 
 ---
 
-## 🚀 Tính năng nổi bật (v1.9.1)
+## 🚀 Tính năng nổi bật (v1.9.2)
 
+- 🛡 **Bảo mật & Độ tin cậy CloudMES (DPAPI + TLS + Effective Timestamp)**:
+  - Di chuyển tệp phiên MES ra `%LOCALAPPDATA%\JA_MFG_Log_Extractor\mes_session.json`, mã hóa DPAPI cho cả `token_enc` và `cookie_enc`, chặn HTTP 403 mọi file/thư mục ẩn trong `/api/reports`, bật xác thực TLS mặc định (`JA_MES_CA_BUNDLE`), chuẩn hóa mốc thời gian hiệu lực và chống ghi đè dòng đang nhập khi tra MES.
+- 🗺 **Sơ đồ 82 Trạm (`ctp-line-map` v2.2.0) & Dán nhanh SN (`📋`)**:
+  - `STATION_LINES` 4 cột (`Line 1–4` + `JUNO`), quét mặc định 54 trạm active (`Line 1–3 + JUNO`), thêm phạm vi `line4`, `juno`, `line1-4`, `all82`; nút dán nhanh `📋` tại từng hàng IP–SN chuẩn hóa danh sách Excel.
+- 📦 **Tải Báo cáo `.zip`, Cuộn mượt & Đa ngôn ngữ VI/EN/ZH (`176` Unit Tests Pass)**:
+  - Thêm `GET /api/reports/download` & `POST /api/reports/download-batch` (nút `[⬇]` và `Download All (.zip)` trên `RemoteTab`, `FleetTab`, `LocalBatchTab`), cuộn mượt ease-out quartic `720ms` khi trích xuất xong và phủ 100% đa ngôn ngữ `VI/EN/ZH`.
 - 🔗 **Tích hợp CloudMES Login & Tự động Tra IP Máy Test (`--mes-auto`, `--mes-login-browser`)**:
   - `module/mes_client.py` & `module/mes_browser.py` (0 dependency): Hỗ trợ đăng nhập `SSO` / `CLOUDMES` (+ Captcha) / `BROWSER` (Chrome/Edge CDP + WebSocket RFC-6455), lưu phiên mã hóa DPAPI tại `reports/.mes_session.json`, tự động gia hạn khi HTTP 401.
   - `parse_testhost_to_ip()` & `resolve_sn_test_host()`: Ánh xạ hostname xưởng (`vnmctp116188` -> `172.19.116.188`) ưu tiên bản `PASS` mới nhất theo stage mặc định; hỗ trợ bỏ trống ô IP trên Web UI (2 pha SSE `mes_resolve -> search`), nút **Tra IP MES**, modal `MesLoginModal` và phân quyền LAN an toàn.
@@ -201,7 +207,7 @@ JA_MFG_Log_Extractor/
 │   ├── ip_utils.py          # Chuẩn hóa & mở rộng dải IP (expand_ip_list)
 │   ├── winrm_socket.py      # Socket-like adapter cho WinRM Bridge
 │   └── winrm_bridge.ps1     # Kịch bản PowerShell TCP Bridge trên trạm trung gian
-├── tests/                   # Bộ 175 kiểm thử tự động toàn diện
+├── tests/                   # Bộ 176 kiểm thử tự động toàn diện
 ├── config_sample.json       # Mẫu cấu hình kết nối từ xa (sao chép thành config.json)
 ├── Chay_Tool_Log.bat        # Trình khởi chạy thích ứng Windows
 ├── mau_danh_sach_log.csv    # File CSV mẫu cho chế độ xử lý hàng loạt

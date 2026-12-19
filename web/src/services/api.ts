@@ -30,6 +30,8 @@ export interface MesResolveItem {
   zip_file_name: string;
   source: string;
   fallback_note: string;
+  matched_criteria?: string;
+  latest_other_note?: string;
   error: string;
 }
 
@@ -67,6 +69,10 @@ export interface HealthInfo {
 
 export interface StationLine {
   name: string;
+  code?: string;
+  waiting?: boolean;
+  standalone?: boolean;
+  baseline_octet?: number;
   active_Summary: string;
   rows: Array<[[number, string], [number, string]]>;
 }
@@ -290,6 +296,44 @@ async function reqJson<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function reqBlobDownload(url: string, fallbackName: string, init?: RequestInit): Promise<string> {
+  const resp = await fetch(url, {
+    credentials: 'same-origin',
+    ...init,
+    headers: {
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init?.headers || {}),
+    },
+  });
+  if (!resp.ok) {
+    let errMsg = `HTTP ${resp.status}`;
+    try {
+      const data = await resp.json();
+      if (data?.error) errMsg = data.error;
+    } catch {
+      // ignore non-json error body
+    }
+    throw new ApiError(resp.status, errMsg);
+  }
+  const cd = resp.headers.get('Content-Disposition') || '';
+  const m = cd.match(/filename="?([^";]+)"?/i);
+  const fname = resp.headers.get('X-Download-Filename') || (m ? m[1] : fallbackName);
+  const blob = await resp.blob();
+  triggerBlobDownload(blob, fname);
+  return fname;
+}
+
 export const api = {
   health: () => reqJson<HealthInfo>('/api/health'),
   authMe: () => reqJson<AuthState>('/api/auth/me'),
@@ -378,6 +422,16 @@ export const api = {
     if (baseDir) params.set('base_dir', baseDir);
     return reqJson<ReportReadResponse>(`/api/reports/read?${params.toString()}`);
   },
+  downloadReportZip: (folder: string, baseDir = '') => {
+    const params = new URLSearchParams({ folder });
+    if (baseDir) params.set('base_dir', baseDir);
+    return reqBlobDownload(`/api/reports/download?${params.toString()}`, `${folder}.zip`);
+  },
+  downloadReportsBatchZip: (folders: string[], baseDir = '') =>
+    reqBlobDownload('/api/reports/download-batch', 'JA_Reports.zip', {
+      method: 'POST',
+      body: JSON.stringify({ folders, ...(baseDir ? { base_dir: baseDir } : {}) }),
+    }),
   openExplorer: (path: string) =>
     reqJson<{ ok: boolean; path: string }>('/api/reports/open-explorer', {
       method: 'POST',

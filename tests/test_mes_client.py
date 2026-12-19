@@ -3,13 +3,16 @@
 
 import base64
 import json
+import os
+import ssl
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from module.ip_utils import parse_testhost_to_ip
 from module.mes_browser import _encode_ws_frame, _parse_ws_frame, extract_credentials_from_cdp_message
-from module.mes_client import MesSessionManager, decode_jwt_account
+from module.mes_client import MesSessionManager, _default_ssl_context, decode_jwt_account
 
 
 def _make_fake_jwt(payload: dict) -> str:
@@ -97,7 +100,14 @@ class TestMesClientAndSelection(unittest.TestCase):
         self.assertNotIn(tok1, json.dumps(st))
 
         raw_disk = self.session_path.read_text(encoding="utf-8")
+        disk_obj = json.loads(raw_disk)
         self.assertNotIn("SUPER_SECRET_PW", raw_disk)
+        self.assertNotIn(tok1, raw_disk)
+        self.assertNotIn("CloudMES-token=", raw_disk)
+        self.assertNotIn("token", disk_obj)
+        self.assertNotIn("cookie", disk_obj)
+        self.assertTrue(disk_obj.get("token_enc"))
+        self.assertTrue(disk_obj.get("cookie_enc"))
 
         # Reload from disk and verify silent auto-relogin triggers on 401
         mes2 = MesSessionManager(session_path=self.session_path, http_requester=fake_http)
@@ -172,6 +182,61 @@ class TestMesClientAndSelection(unittest.TestCase):
         self.assertTrue(r5["ok"])
         self.assertEqual(r5["ip"], "172.19.116.174")
         self.assertEqual(r5["source"], "sn_process")
+
+        # Case 6 (P1 #4): Afternoon start-only run (14:00) MUST outrank morning ended run (08:00)
+        state["records"] = [
+            {"loc": "vnmctp116188", "processCode": "FIN2", "testResult": "PASS", "testEndDate": "2026-12-19 08:00:00"},
+            {"loc": "vnmctp116190", "processCode": "FIN2", "testResult": "PASS", "testEndDate": "", "testStartDate": "2026-12-19 14:00:00"},
+        ]
+        r6 = mes.resolve_sn_test_host("SN1", prefer_status="pass", prefer_stages=["rbod_fin2", "jbod_cto"], use_cache=False)
+        self.assertEqual(r6["ip"], "172.19.116.190")
+        self.assertEqual(r6["test_end_date"], "2026-12-19 14:00:00")
+        self.assertIn("PASS", r6["matched_criteria"])
+
+        # Case 7 (P1 #4): Newer FAIL run triggers latest_other_note while still choosing PASS
+        state["records"] = [
+            {"loc": "vnmctp116189", "processCode": "FIN2", "testResult": "FAIL", "testEndDate": "", "testStartDate": "2026-12-19 14:00:00"},
+            {"loc": "vnmctp116188", "processCode": "FIN2", "testResult": "PASS", "testEndDate": "2026-12-19 10:00:00"},
+        ]
+        r7 = mes.resolve_sn_test_host("SN1", prefer_status="pass", prefer_stages=["rbod_fin2", "jbod_cto"], use_cache=False)
+        self.assertEqual(r7["ip"], "172.19.116.188")
+        self.assertIn("vnmctp116189", r7["latest_other_note"])
+        self.assertIn("FAIL", r7["latest_other_note"])
+
+    def test_tls_verified_by_default_and_legacy_session_migration(self):
+        # P0 #2: Default SSL context must verify cert & hostname
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("JA_MES_INSECURE_SSL", None)
+            ctx = _default_ssl_context()
+            self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+            self.assertTrue(ctx.check_hostname)
+
+        with patch.dict(os.environ, {"JA_MES_INSECURE_SSL": "1"}, clear=False):
+            insecure_ctx = _default_ssl_context()
+            self.assertEqual(insecure_ctx.verify_mode, ssl.CERT_NONE)
+            self.assertFalse(insecure_ctx.check_hostname)
+
+        # P0 #1: Legacy plaintext reports/.mes_session.json is migrated & deleted
+        legacy_path = Path(self._tmp.name) / "legacy_reports" / ".mes_session.json"
+        new_path = Path(self._tmp.name) / "local_app" / "mes_session.json"
+        legacy_path.parent.mkdir(parents=True, exist_ok=True)
+        tok = _make_fake_jwt({"user_account": "MIGRATED_USER"})
+        legacy_path.write_text(
+            json.dumps({"token": tok, "cookie": f"CloudMES-token={tok}", "account": "MIGRATED_USER"}),
+            encoding="utf-8",
+        )
+        with patch("module.mes_client._legacy_reports_session_path", return_value=legacy_path), patch(
+            "module.mes_client._default_mes_session_path", return_value=new_path
+        ):
+            migrated = MesSessionManager()
+            self.assertFalse(legacy_path.exists(), "Legacy plaintext session file must be removed")
+            self.assertTrue(new_path.is_file())
+            new_raw = new_path.read_text(encoding="utf-8")
+            self.assertNotIn(tok, new_raw)
+            self.assertNotIn("CloudMES-token=", new_raw)
+            st = migrated.get_status(verify=False)
+            self.assertTrue(st["logged_in"])
+            self.assertEqual(st["account"], "MIGRATED_USER")
 
 
 class TestMesBrowserCdpHelpers(unittest.TestCase):
