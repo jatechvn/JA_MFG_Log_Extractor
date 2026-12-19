@@ -1,0 +1,285 @@
+"""HPE MSA 2070 SAS Controller / IOM (PN P61073-001) FW & Raw CLI log extraction."""
+
+from .extract_p61070 import (
+    P61070_VERSION_FIELDS,
+    _compute_col_widths,
+    _dump_raw_node,
+    _format_status_lines,
+    _format_table_row,
+    _kv,
+    _render_certificates_cli,
+    _render_raw_versions_md_table,
+)
+from .extract_p71558 import (
+    detect_p71558_controller,
+    find_p71558_certificates_log,
+    find_p71558_mfg_default_log,
+    parse_p71558_certificates,
+    parse_p71558_mfg_default_commands,
+    prepare_p71558_data,
+)
+from .extract_s1h41 import (
+    S1H41_LICENSE_FIELDS,
+    _render_controller_chassis,
+    _render_fru_versions_chassis,
+    _render_raw_psu_versions_md_table,
+    _render_sku_and_frus_chassis,
+    _render_storage_and_enclosure_tables,
+    _render_system_info_chassis,
+    _render_two_column_kv_table,
+)
+from .extract_s1h48 import _render_ports_sas_s1h48
+from .extract_s3t80 import (
+    S3T80_ALL_COMMANDS,
+    S3T80_FRU_SECRETS_FIELDS,
+    S3T80_MFG_COMMANDS,
+)
+from .log_io import get_log_package_pn
+
+P61073_PART_NUMBER = "P61073-001"
+P61073_CLI_REPORT_NAME = "FW.txt"
+P61073_RAW_REPORT_NAME = "FW_RAW.md"
+P61073_UNIT_TYPE = "IO P61073"
+
+P61073_MFG_COMMANDS = S3T80_MFG_COMMANDS
+P61073_ALL_COMMANDS = S3T80_ALL_COMMANDS
+
+
+def _retag_p61073_error(exc):
+    """Rewrite reused P71558-001/P61070-001/P61071-001/S3T80/S1H41 error prefixes to P61073-001:."""
+    msg = str(exc)
+    for prefix in ("P71558-001:", "P61070-001:", "P61071-001:", "S3T80-62001:", "S1H41-62001:"):
+        if msg.startswith(prefix):
+            return type(exc)(f"{P61073_PART_NUMBER}:" + msg[len(prefix):])
+    return exc
+
+
+def check_is_p61073(folder_name="", part_number=""):
+    """Return True when the package or metadata PN is exactly P61073-001."""
+    pn = (part_number or "").strip().upper()
+    if not pn or pn == "-":
+        pn = get_log_package_pn(folder_name or "")
+    return pn == P61073_PART_NUMBER
+
+
+def find_p61073_mfg_default_log(test_results_dir):
+    """Locate the mfg restore default debug.log containing MSA show commands."""
+    try:
+        return find_p71558_mfg_default_log(test_results_dir)
+    except (FileNotFoundError, ValueError) as exc:
+        raise _retag_p61073_error(exc) from exc
+
+
+def find_p61073_certificates_log(test_results_dir):
+    """Locate the post-remove-certs restore_default debug.log containing show certificates XML."""
+    try:
+        return find_p71558_certificates_log(test_results_dir)
+    except (FileNotFoundError, ValueError) as exc:
+        raise _retag_p61073_error(exc) from exc
+
+
+def parse_p61073_mfg_default_commands(log_path):
+    """Parse all 6 required MSA commands from the mfg_restore_default_setting debug.log."""
+    try:
+        return parse_p71558_mfg_default_commands(log_path)
+    except ValueError as exc:
+        raise _retag_p61073_error(exc) from exc
+
+
+def parse_p61073_certificates(log_path):
+    """Parse the LAST valid post-reset <RESPONSE REQUEST='show certificates'> XML block."""
+    try:
+        return parse_p71558_certificates(log_path)
+    except ValueError as exc:
+        raise _retag_p61073_error(exc) from exc
+
+
+def detect_p61073_controller(raw_commands, target_sn):
+    """Map target_sn to ('ctrla'|'ctrlb', 'A'|'B') with FRU and redundancy cross-checks."""
+    try:
+        return detect_p71558_controller(raw_commands, target_sn)
+    except ValueError as exc:
+        raise _retag_p61073_error(exc) from exc
+
+
+def prepare_p61073_data(raw_commands, target_sn):
+    """Validate and canonically order all 7 MSA commands for controller P61073-001."""
+    try:
+        return prepare_p71558_data(raw_commands, target_sn)
+    except ValueError as exc:
+        raise _retag_p61073_error(exc) from exc
+
+
+def render_p61073_cli_report(data, target_sn):
+    """Render FW.txt in MSA CLI format matching Section 4 (pages 4-12) of the P61073-001 FAIR PDF."""
+    del target_sn
+    lines = []
+
+    # 1. # show firmware-bundles
+    fw_cmd = data["show firmware-bundles"]
+    fw_h = ("Bundle Version", "Build Date", "Status", "Health", "Reason", "Action")
+    fw_rows = [fw_h]
+    for b in fw_cmd["firmware-bundles"]:
+        fw_rows.append((
+            b.get("bundle-version", ""),
+            b.get("build-date", ""),
+            b.get("status", ""),
+            b.get("health", ""),
+            b.get("health-reason", ""),
+            b.get("health-recommendation", ""),
+        ))
+    fw_w = _compute_col_widths(fw_rows, [17, 23, 10, 9, 9, 6])
+    fw_rule = max(76, sum(fw_w[:-1]) + len(fw_h[-1]))
+    lines.extend([
+        "# show firmware-bundles",
+        "",
+        _format_table_row(fw_h, fw_w),
+        "-" * fw_rule,
+    ])
+    lines.extend(_format_table_row(row, fw_w) for row in fw_rows[1:])
+    lines.append("-" * fw_rule)
+    lines.extend(_format_status_lines(fw_cmd["status"]))
+    lines.extend(["", ""])
+
+    # 2. # show system
+    sys_cmd = data["show system"]
+    lines.extend(["# show system", ""])
+    lines.extend(_render_system_info_chassis(sys_cmd["system"][0], include_scsi=False))
+    lines.extend(_format_status_lines(sys_cmd["status"]))
+    lines.extend(["", ""])
+
+    # 3. # show license
+    lic_cmd = data["show license"]
+    lic_obj = lic_cmd["license"][0]
+    lines.extend(["# show license", ""])
+    lines.extend(_kv(lbl, lic_obj.get(key, "")) for lbl, key in S1H41_LICENSE_FIELDS)
+    lines.extend(_format_status_lines(lic_cmd["status"]))
+    lines.extend(["", ""])
+
+    # 4. # show fru detail
+    frus_cmd = data["show frus detail"]
+    lines.extend(["# show fru detail", ""])
+    lines.extend(_render_sku_and_frus_chassis(frus_cmd["enclosure-sku"], frus_cmd["enclosure-fru"]))
+    lines.append("")
+    lines.extend(_format_status_lines(frus_cmd["status"]))
+    lines.extend(["", ""])
+
+    # 5. # show fru secrets detail
+    secrets_cmd = data["show frus secrets"]
+    lines.extend(["# show fru secrets detail", ""])
+    for idx, sec in enumerate(secrets_cmd["enclosure-fru-secrets"]):
+        if idx > 0:
+            lines.append("")
+        lines.extend(["Midplane Information", "--------------------"])
+        lines.extend(_kv(lbl, sec.get(key, "")) for lbl, key in S3T80_FRU_SECRETS_FIELDS)
+    lines.append("")
+    lines.extend(_format_status_lines(secrets_cmd["status"]))
+    lines.extend(["", ""])
+
+    # 6. # show configuration
+    cfg_cmd = data["show configuration"]
+    lines.extend(["# show configuration", ""])
+    lines.extend(_render_system_info_chassis(cfg_cmd["system"][0], include_scsi=True))
+
+    for ctrl in cfg_cmd["controllers"]:
+        lines.append("")
+        lines.extend(_render_controller_chassis(ctrl))
+
+    for dns in cfg_cmd.get("dns-parameters", []):
+        cid = str(dns.get("controller", "")).strip()
+        lines.extend([
+            "",
+            f"Controller {cid}",
+            "------------",
+            _kv("Controller", cid),
+            _kv("Name Servers", dns.get("name-servers", "")),
+            _kv("Search Domains", dns.get("search-domains", "")),
+        ])
+
+    for mgmt in cfg_cmd.get("mgmt-hostnames", []):
+        lines.extend([
+            "",
+            "Management Hostnames",
+            "--------------------",
+            _kv("Controller", mgmt.get("controller", "")),
+            _kv("DNS management-hostname", mgmt.get("mgmt-hostname", "")),
+            _kv("Domain Name(DNS)", mgmt.get("domain-name", "")),
+        ])
+
+    ver_by_obj = {str(v.get("object-name", "")).lower(): v for v in cfg_cmd["versions"]}
+    lines.append("")
+    lines.extend(_render_two_column_kv_table(
+        [
+            ("Controller A Versions", ver_by_obj["controller-a-versions"]),
+            ("Controller B Versions", ver_by_obj["controller-b-versions"]),
+        ],
+        P61070_VERSION_FIELDS,
+    ))
+
+    lines.append("")
+    lines.extend(_render_fru_versions_chassis(cfg_cmd["fru-versions"]))
+    lines.append("")
+    lines.extend(_render_ports_sas_s1h48(cfg_cmd["port"]))
+    lines.append("")
+    lines.extend(_render_storage_and_enclosure_tables(cfg_cmd))
+    lines.append("")
+    lines.extend(_render_sku_and_frus_chassis(cfg_cmd["enclosure-sku"], cfg_cmd["enclosure-fru"]))
+    lines.append("")
+    lines.extend(_format_status_lines(cfg_cmd["status"]))
+    lines.extend(["", ""])
+
+    # 7. # show certificates
+    lines.extend(_render_certificates_cli(data["show certificates"]))
+
+    return [line.rstrip() + "\n" for line in lines]
+
+
+def render_p61073_raw_report(data, target_sn, ctrl_letter):
+    """Render FW_RAW.md with clean Markdown tables and complete key:value dumps."""
+    ctrl_up = ctrl_letter.strip().upper()
+    role = "ctrla" if ctrl_up == "A" else "ctrlb"
+    lines = [
+        f"# Raw MSA CLI Data — {P61073_PART_NUMBER}",
+        "",
+        f"- **Part Number**: `{P61073_PART_NUMBER}`",
+        f"- **Target SN**: `{target_sn}`",
+        f"- **Unit Type**: Controller (`{P61073_UNIT_TYPE}` / HPE MSA 2070 SAS Controller)",
+        f"- **Controller**: Controller {ctrl_up} (`{role}`)",
+        "- **Commands**: 7 (`show firmware-bundles`, `show system`, `show license`, `show frus detail`, `show frus secrets`, `show configuration`, `show certificates`)",
+        "",
+    ]
+
+    for cmd in P61073_ALL_COMMANDS:
+        lines.append(f"## `# {cmd}`")
+        lines.append("")
+        cmd_data = data[cmd]
+        if cmd == "show configuration":
+            if cmd_data.get("versions"):
+                lines.extend(_render_raw_versions_md_table(cmd_data["versions"]))
+            if cmd_data.get("fru-versions"):
+                lines.extend(_render_raw_psu_versions_md_table(cmd_data["fru-versions"]))
+            lines.append("### Raw Data")
+            lines.append("")
+        lines.append("```yaml")
+        _dump_raw_node(cmd_data, 0, lines)
+        lines.append("```")
+        lines.append("")
+
+    while lines and lines[-1] == "":
+        lines.pop()
+
+    return [line.rstrip() + "\n" for line in lines]
+
+
+def extract_p61073_logs(test_results_dir, target_sn):
+    """Extract FW.txt (MSA CLI) and FW_RAW.md (complete raw key:value) for a P61073-001 controller SN."""
+    mfg_log_path = find_p61073_mfg_default_log(test_results_dir)
+    cert_log_path = find_p61073_certificates_log(test_results_dir)
+
+    raw_commands = parse_p61073_mfg_default_commands(mfg_log_path)
+    raw_commands["show certificates"] = parse_p61073_certificates(cert_log_path)
+
+    prepared, controller_role, ctrl_letter = prepare_p61073_data(raw_commands, target_sn)
+    cli_lines = render_p61073_cli_report(prepared, target_sn)
+    raw_lines = render_p61073_raw_report(prepared, target_sn, ctrl_letter)
+    return cli_lines, raw_lines, controller_role

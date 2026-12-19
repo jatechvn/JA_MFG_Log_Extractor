@@ -41,6 +41,30 @@ from .extract_p61070 import (
     check_is_p61070,
     extract_p61070_logs,
 )
+from .extract_p61071 import (
+    P61071_CLI_REPORT_NAME,
+    P61071_PART_NUMBER,
+    P61071_RAW_REPORT_NAME,
+    P61071_UNIT_TYPE,
+    check_is_p61071,
+    extract_p61071_logs,
+)
+from .extract_p61073 import (
+    P61073_CLI_REPORT_NAME,
+    P61073_PART_NUMBER,
+    P61073_RAW_REPORT_NAME,
+    P61073_UNIT_TYPE,
+    check_is_p61073,
+    extract_p61073_logs,
+)
+from .extract_p71558 import (
+    P71558_CLI_REPORT_NAME,
+    P71558_PART_NUMBER,
+    P71558_RAW_REPORT_NAME,
+    P71558_UNIT_TYPE,
+    check_is_p71558,
+    extract_p71558_logs,
+)
 from .extract_s1h41 import (
     S1H41_CLI_REPORT_NAME,
     S1H41_PART_NUMBER,
@@ -170,6 +194,10 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
         is_chassis_s1h47 = check_is_s1h47(folder_name, part_number)
         is_chassis_s1h48 = check_is_s1h48(folder_name, part_number)
         is_chassis_s3t80 = check_is_s3t80(folder_name, part_number)
+        is_p61070 = check_is_p61070(folder_name, part_number)
+        is_p61071 = check_is_p61071(folder_name, part_number)
+        is_p61073 = check_is_p61073(folder_name, part_number)
+        is_p71558 = check_is_p71558(folder_name, part_number)
         hpe_jbod_2u_pn = detect_s1h54_family_pn(folder_name, part_number, test_results_dir=test_results_dir)
         is_chassis_s1h54 = bool(hpe_jbod_2u_pn)
         is_fan_5u = (
@@ -179,6 +207,10 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             and not is_chassis_s1h47
             and not is_chassis_s1h48
             and not is_chassis_s3t80
+            and not is_p61070
+            and not is_p61071
+            and not is_p61073
+            and not is_p71558
             and not is_chassis_s1h54
             and check_is_fan_5u_11jvx(test_results_dir, folder_name, part_number)
         )
@@ -190,6 +222,10 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             and not is_chassis_s1h47
             and not is_chassis_s1h48
             and not is_chassis_s3t80
+            and not is_p61070
+            and not is_p61071
+            and not is_p61073
+            and not is_p71558
             and not is_chassis_s1h54
             and (
                 part_number in ("7PNTN", "F8JVR")
@@ -209,6 +245,10 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             and not is_chassis_s1h47
             and not is_chassis_s1h48
             and not is_chassis_s3t80
+            and not is_p61070
+            and not is_p61071
+            and not is_p61073
+            and not is_p71558
             and not is_chassis_s1h54
             and check_is_chassis_2u12(test_results_dir, folder_name, part_number)
         )
@@ -222,6 +262,10 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             and not is_chassis_s1h47
             and not is_chassis_s1h48
             and not is_chassis_s3t80
+            and not is_p61070
+            and not is_p61071
+            and not is_p61073
+            and not is_p71558
             and not is_chassis_s1h54
             and check_is_chassis_2u24(test_results_dir, folder_name, part_number)
         )
@@ -239,6 +283,10 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
                 or is_chassis_s1h47
                 or is_chassis_s1h48
                 or is_chassis_s3t80
+                or is_p61070
+                or is_p61071
+                or is_p61073
+                or is_p71558
                 or is_chassis_s1h54
             )
             else detect_iom_me5_pn(test_results_dir, folder_name, part_number)
@@ -251,6 +299,10 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
             and not is_chassis_s1h47
             and not is_chassis_s1h48
             and not is_chassis_s3t80
+            and not is_p61070
+            and not is_p61071
+            and not is_p61073
+            and not is_p71558
             and not is_chassis_s1h54
             and target_sn.startswith("SGF")
             and not is_chassis_5u_dell
@@ -533,15 +585,71 @@ def process_single_extraction(input_dir_raw, target_sn_raw, output_base_raw, qui
                 log_print(f"{Color.BRIGHT_GREEN}✔ Đã tạo file báo cáo Chassis ({len(extracted_lines)} dòng) tại:{Color.RESET}")
                 log_print(f"  {Color.BOLD}{Color.WHITE}➜ {chassis_file_path}{Color.RESET}")
             else:
-                is_p61070 = check_is_p61070(folder_name, part_number)
-                is_psu = not is_p61070 and (target_sn.startswith("PM") or "DYJW5" in folder_name or "0R4C4" in folder_name or check_is_psu(test_results_dir, folder_name))
-                is_rpc73 = not is_p61070 and check_is_iom_rpc73(test_results_dir)
+                is_psu = not is_p61070 and not is_p61071 and not is_p61073 and not is_p71558 and (target_sn.startswith("PM") or "DYJW5" in folder_name or "0R4C4" in folder_name or check_is_psu(test_results_dir, folder_name))
+                is_rpc73 = not is_p61070 and not is_p61071 and not is_p61073 and not is_p71558 and check_is_iom_rpc73(test_results_dir)
 
                 if is_p61070:
                     cli_lines, raw_lines, controller = extract_p61070_logs(test_results_dir, target_sn)
                     out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=P61070_PART_NUMBER)
                     unit_type = "IO P61070"
-                    log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ HPE MSA P61070-001]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}IO P61070 (MSA 2070 FC){Color.RESET} │ Controller: {Color.YELLOW}{controller}{Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
+                    log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ HPE MSA P61070-001]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}IO P61070 (MSA 2070 16G FC){Color.RESET} │ Controller: {Color.YELLOW}{controller}{Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
+
+                    fw_name = format_report_filename("fw", target_sn)
+                    fw_out_path = os.path.join(out_dir, fw_name)
+                    write_extracted_file(fw_out_path, cli_lines, trim_last_newline=True)
+                    saved_paths.append(fw_out_path)
+                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {fw_name} ({len(cli_lines)} dòng) tại:{Color.RESET}")
+                    log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_out_path}{Color.RESET}")
+
+                    raw_name = format_report_filename("fw_raw", target_sn)
+                    raw_out_path = os.path.join(out_dir, raw_name)
+                    write_extracted_file(raw_out_path, raw_lines, trim_last_newline=True)
+                    saved_paths.append(raw_out_path)
+                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {raw_name} ({len(raw_lines)} dòng) tại:{Color.RESET}")
+                    log_print(f"  {Color.BOLD}{Color.WHITE}➜ {raw_out_path}{Color.RESET}")
+                elif is_p61071:
+                    cli_lines, raw_lines, controller = extract_p61071_logs(test_results_dir, target_sn)
+                    out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=P61071_PART_NUMBER)
+                    unit_type = P61071_UNIT_TYPE
+                    log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ HPE MSA P61071-001]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}IO P61071 (MSA 2070 iSCSI){Color.RESET} │ Controller: {Color.YELLOW}{controller}{Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
+
+                    fw_name = format_report_filename("fw", target_sn)
+                    fw_out_path = os.path.join(out_dir, fw_name)
+                    write_extracted_file(fw_out_path, cli_lines, trim_last_newline=True)
+                    saved_paths.append(fw_out_path)
+                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {fw_name} ({len(cli_lines)} dòng) tại:{Color.RESET}")
+                    log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_out_path}{Color.RESET}")
+
+                    raw_name = format_report_filename("fw_raw", target_sn)
+                    raw_out_path = os.path.join(out_dir, raw_name)
+                    write_extracted_file(raw_out_path, raw_lines, trim_last_newline=True)
+                    saved_paths.append(raw_out_path)
+                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {raw_name} ({len(raw_lines)} dòng) tại:{Color.RESET}")
+                    log_print(f"  {Color.BOLD}{Color.WHITE}➜ {raw_out_path}{Color.RESET}")
+                elif is_p61073:
+                    cli_lines, raw_lines, controller = extract_p61073_logs(test_results_dir, target_sn)
+                    out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=P61073_PART_NUMBER)
+                    unit_type = P61073_UNIT_TYPE
+                    log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ HPE MSA P61073-001]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}IO P61073 (MSA 2070 SAS){Color.RESET} │ Controller: {Color.YELLOW}{controller}{Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
+
+                    fw_name = format_report_filename("fw", target_sn)
+                    fw_out_path = os.path.join(out_dir, fw_name)
+                    write_extracted_file(fw_out_path, cli_lines, trim_last_newline=True)
+                    saved_paths.append(fw_out_path)
+                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {fw_name} ({len(cli_lines)} dòng) tại:{Color.RESET}")
+                    log_print(f"  {Color.BOLD}{Color.WHITE}➜ {fw_out_path}{Color.RESET}")
+
+                    raw_name = format_report_filename("fw_raw", target_sn)
+                    raw_out_path = os.path.join(out_dir, raw_name)
+                    write_extracted_file(raw_out_path, raw_lines, trim_last_newline=True)
+                    saved_paths.append(raw_out_path)
+                    log_print(f"{Color.BRIGHT_GREEN}✔ Đã lưu {raw_name} ({len(raw_lines)} dòng) tại:{Color.RESET}")
+                    log_print(f"  {Color.BOLD}{Color.WHITE}➜ {raw_out_path}{Color.RESET}")
+                elif is_p71558:
+                    cli_lines, raw_lines, controller = extract_p71558_logs(test_results_dir, target_sn)
+                    out_dir, _ = resolve_output_paths(output_base_raw, target_sn, is_chassis=False, unit_root=logical_unit_root, part_number=P71558_PART_NUMBER)
+                    unit_type = P71558_UNIT_TYPE
+                    log_print(f"\n{Color.BRIGHT_CYAN}⚡ [XỬ LÝ HPE MSA P71558-001]{Color.RESET} Target SN: {Color.BOLD}{Color.WHITE}{target_sn}{Color.RESET} │ Dòng SP: {Color.MAGENTA}IO P71558 (MSA 2070 32G FC){Color.RESET} │ Controller: {Color.YELLOW}{controller}{Color.RESET} │ Cycle Time: {Color.BRIGHT_YELLOW}{cycle_meta['cycle_time_short']}{Color.RESET}")
 
                     fw_name = format_report_filename("fw", target_sn)
                     fw_out_path = os.path.join(out_dir, fw_name)
@@ -673,7 +781,7 @@ def detect_sns_from_folder(folder_path):
     if not matches:
         matches = re.findall(r'[A-Z0-9]{14,}', folder_name)
     pkg_pn = get_log_package_pn(folder_name)
-    if not matches and pkg_pn in ("P61070-001", "S1H41-62001", "S1H42-62001", "S1H44-62001", "S1H47-62001", "S1H48-62001", "S1H54-62001", "S1H55-62001", "S3T80-62001"):
+    if not matches and pkg_pn in ("P61070-001", "P61071-001", "P61073-001", "P71558-001", "S1H41-62001", "S1H42-62001", "S1H44-62001", "S1H47-62001", "S1H48-62001", "S1H54-62001", "S1H55-62001", "S3T80-62001"):
         m_after = re.search(r'_' + re.escape(pkg_pn) + r'_(.+)$', folder_name, re.IGNORECASE)
         if m_after:
             tail = re.sub(r'_\d{8}-\d{6}.*$', '', m_after.group(1))
@@ -711,6 +819,11 @@ def process_remote_extraction(
     custom_csv_path=None,
     list_only=False,
     ssh_service=None,
+    stages=None,
+    status_filter=None,
+    all_logs=False,
+    download_only=False,
+    fallback_if_no_match=None,
     *,
     read_input,
     show_summary,
@@ -719,15 +832,18 @@ def process_remote_extraction(
     Connect directly or via Indirect Bridge (172.21.168.241 -> 172.19.*.*) to a remote test station,
     search for logs matching raw_sn (supports multiple comma-separated SNs), perform Selective Fast Fetch
     into a temporary directory, extract reports into <App_Dir>/reports/<Target_SN>/, and clean up.
-    Supports reusing an existing ssh_service and --list-only mode.
+    Supports smart stage/status filtering (default: rbod_fin2/jbod_cto + PASS + latest),
+    --download-only mode, reusing an existing ssh_service, and --list-only mode.
     """
     from pathlib import Path
     from module import config as m_config
     from module.bridge import build_bridge_settings, should_use_bridge
     from module.ip_utils import expand_ip, get_station_line_info
     from module.log_finder import (
-        filter_entries,
+        apply_smart_log_filter,
         format_entries_table_colored,
+        normalize_stage_filter,
+        normalize_status_filter,
         parse_selection,
         parse_sn_list,
     )
@@ -741,7 +857,37 @@ def process_remote_extraction(
     if not sn_list:
         raise ValueError("Danh sách Serial Number (SN) trống.")
 
-    output_base = output_base_raw if output_base_raw else get_default_reports_dir()
+    cfg_filter = m_config.LOCAL_SETTINGS.get("log_filter", {})
+    if all_logs:
+        eff_stages = None
+        eff_status = None
+        eff_fallback = False
+    else:
+        explicit_filter = (stages is not None) or (status_filter is not None)
+        eff_stages = normalize_stage_filter(
+            stages if stages is not None else cfg_filter.get("default_stages", ["rbod_fin2", "jbod_cto"])
+        )
+        if status_filter is not None:
+            eff_status = normalize_status_filter(status_filter)
+        elif diagnose:
+            eff_status = None
+        else:
+            eff_status = normalize_status_filter(cfg_filter.get("default_status", "PASS"))
+        if fallback_if_no_match is not None:
+            eff_fallback = bool(fallback_if_no_match)
+        elif explicit_filter:
+            eff_fallback = False
+        else:
+            eff_fallback = bool(cfg_filter.get("fallback_if_no_match", True))
+
+    stage_label = ", ".join(eff_stages) if eff_stages else "ALL"
+    status_label = eff_status or "ALL"
+    output_base = (
+        output_base_raw
+        if output_base_raw
+        else (os.path.join(get_default_downloads_dir(), host) if download_only else get_default_reports_dir())
+    )
+    dl_dir = Path(output_base_raw) if output_base_raw else (Path(get_default_downloads_dir()) / host)
     port = int(ssh_port) if ssh_port else m_config.DEFAULT_SSH_PORT
 
     bridge_settings = build_bridge_settings(
@@ -763,7 +909,9 @@ def process_remote_extraction(
     print(f"   ├─ {Color.GRAY}Máy đích (Target IP) :{Color.RESET} {Color.BOLD}{Color.WHITE}{host}:{port}{Color.RESET}{Color.BRIGHT_GREEN}{station_tag}{Color.RESET} (nhập: {raw_ip})")
     print(f"   ├─ {Color.GRAY}Phương thức kết nối  :{Color.RESET} {Color.BRIGHT_YELLOW}{route_desc}{Color.RESET}")
     print(f"   ├─ {Color.GRAY}Serial Number cần tìm:{Color.RESET} {Color.BOLD}{Color.CYAN}{', '.join(sn_list)}{Color.RESET}")
-    print(f"   └─ {Color.GRAY}Thư mục lưu báo cáo  :{Color.RESET} {Color.WHITE}{output_base}{Color.RESET}")
+    print(f"   ├─ {Color.GRAY}Bộ lọc mặc định      :{Color.RESET} {Color.WHITE}Stage [{stage_label}] │ Trạng thái [{status_label}]{Color.RESET}")
+    out_label = "Thư mục lưu file nén " if download_only else "Thư mục lưu báo cáo  "
+    print(f"   └─ {Color.GRAY}{out_label}:{Color.RESET} {Color.WHITE}{str(dl_dir) if download_only else output_base}{Color.RESET}")
 
     owns_service = ssh_service is None
     service = ssh_service or SshLogService(
@@ -794,15 +942,31 @@ def process_remote_extraction(
         for sn_idx, sn_query in enumerate(sn_list, 1):
             print(f"\n{Color.BRIGHT_CYAN}🔎 [{sn_idx}/{len(sn_list)}] Đang tìm log cho SN '{sn_query}' trên {host}...{Color.RESET}")
             entries, found_in_path = service.find_matching_entries(remote_path, sn_query)
-            filtered = filter_entries(entries, max_days=max_days, latest_n=latest_n)
+            filter_res = apply_smart_log_filter(
+                entries,
+                max_days=max_days,
+                latest_n=latest_n,
+                stages=eff_stages,
+                status_filter=eff_status,
+                fallback_if_no_match=eff_fallback,
+                allow_status_fallback=bool(interactive or list_only),
+            )
+            filtered = filter_res.entries
 
             if not filtered:
-                msg = f"Không tìm thấy log nào khớp với '{sn_query}' trên {host} (đã quét {found_in_path})"
+                if filter_res.all_time_entries:
+                    msg = (
+                        f"Tìm thấy {len(filter_res.all_time_entries)} gói log cho '{sn_query}' trên {host} "
+                        f"nhưng không có gói khớp bộ lọc (stage={stage_label}, status={status_label}). "
+                        f"Dùng --all-logs hoặc --status all để xem/tải."
+                    )
+                else:
+                    msg = f"Không tìm thấy log nào khớp với '{sn_query}' trên {host} (đã quét {found_in_path})"
                 print(f"   {Color.RED}✖ {msg}{Color.RESET}")
                 all_results.append({
                     "sn": sn_query,
                     "source_target": host,
-                    "output_base": output_base,
+                    "output_base": str(dl_dir) if download_only else output_base,
                     "unit_type": "-",
                     "controller": "-",
                     "status": "FAIL",
@@ -814,9 +978,16 @@ def process_remote_extraction(
                 })
                 continue
 
+            if filter_res.used_fallback and filter_res.fallback_reason:
+                print(f"   {Color.BRIGHT_YELLOW}⚠ {filter_res.fallback_reason}{Color.RESET}")
+
             print(f"   {Color.GREEN}✔ Tìm thấy {len(filtered)} bộ log tại {found_in_path}:{Color.RESET}")
             for line in format_entries_table_colored(filtered).splitlines():
                 print(f"   {line}")
+
+            hidden_count = max(0, len(filter_res.all_time_entries) - len(filtered))
+            if hidden_count > 0 and not filter_res.used_fallback:
+                print(f"   {Color.GRAY}(Đã lọc ẩn {hidden_count} gói cũ/FAIL/khác công đoạn; gõ 'S' khi chọn hoặc dùng --all-logs để xem tất cả){Color.RESET}")
 
             if list_only:
                 all_results.append({
@@ -834,21 +1005,77 @@ def process_remote_extraction(
                 })
                 continue
 
-            if latest_n is not None or len(filtered) == 1 or not interactive or not sys.stdin.isatty():
+            auto_select = (
+                (latest_n is not None)
+                or (not interactive)
+                or (not sys.stdin.isatty())
+                or (len(filtered) == 1 and hidden_count == 0)
+            )
+            if auto_select:
                 selected_entries = filtered if latest_n is not None else [filtered[0]]
                 if len(filtered) > 1 and latest_n is None:
                     print(f"   {Color.BRIGHT_YELLOW}⚡ Tự động chọn bộ log mới nhất: {selected_entries[0].name}{Color.RESET}")
             else:
-                sel_prompt = (
-                    f"\n   {Color.CYAN}👉 Chọn STT cần trích xuất (VD: 1, 1-3), 'P' (chỉ PASS), 'F' (chỉ FAIL), "
-                    f"'L' (mới nhất), 'A' (tất cả); Enter = [1] mới nhất: {Color.RESET}"
-                )
+                active_entries = list(filtered)
+                showing_all = hidden_count == 0
                 while True:
+                    show_hint = (
+                        f", 'S' (xem tất cả {len(filter_res.all_time_entries)} gói)"
+                        if not showing_all
+                        else ""
+                    )
+                    sel_prompt = (
+                        f"\n   {Color.CYAN}👉 Chọn STT cần trích xuất (VD: 1, 1-3), 'P' (chỉ PASS), 'F' (chỉ FAIL), "
+                        f"'L' (mới nhất), 'A' (tất cả){show_hint}; Enter = [1] mới nhất: {Color.RESET}"
+                    )
                     raw_sel = read_input(sel_prompt, default="1") or "1"
-                    selected_entries = parse_selection(raw_sel, filtered)
+                    if raw_sel.strip().lower() in ("s", "show", "showall") and not showing_all:
+                        active_entries = list(filter_res.all_time_entries)
+                        showing_all = True
+                        print(f"\n   {Color.BRIGHT_CYAN}📋 Hiển thị đầy đủ {len(active_entries)} gói log tìm được:{Color.RESET}")
+                        for line in format_entries_table_colored(active_entries).splitlines():
+                            print(f"   {line}")
+                        continue
+                    selected_entries = parse_selection(raw_sel, active_entries)
                     if selected_entries:
                         break
                     print(f"   {Color.YELLOW}⚠ Không có gói log nào khớp lựa chọn '{raw_sel.strip()}'. Vui lòng chọn lại.{Color.RESET}")
+
+            if download_only:
+                for entry in selected_entries:
+                    print(f"\n   {Color.BRIGHT_CYAN}⬇ Đang tải full log '{entry.name}' [--download-only]...{Color.RESET}")
+                    try:
+                        saved_path = service.download_entry(entry, dl_dir, selective=False)
+                        print(f"   {Color.GREEN}💾 Đã tải về tại: {saved_path}{Color.RESET}")
+                        all_results.append({
+                            "sn": sn_query.upper(),
+                            "source_target": host,
+                            "output_base": str(dl_dir),
+                            "unit_type": "DOWNLOAD-ONLY",
+                            "controller": entry.stage.upper(),
+                            "status": "SUCCESS",
+                            "error": "",
+                            "out_dir": str(saved_path),
+                            "cycle_time": entry.end_time_str,
+                            "metadata": {"test_result": entry.test_result, "stage": entry.stage},
+                            "warnings": [],
+                        })
+                    except Exception as exc:
+                        print(f"   {Color.RED}✖ Lỗi khi tải '{entry.name}': {exc}{Color.RESET}")
+                        all_results.append({
+                            "sn": sn_query.upper(),
+                            "source_target": host,
+                            "output_base": str(dl_dir),
+                            "unit_type": "DOWNLOAD-ONLY",
+                            "controller": entry.stage.upper(),
+                            "status": "FAIL",
+                            "error": str(exc),
+                            "out_dir": "-",
+                            "cycle_time": "N/A",
+                            "metadata": {"test_result": entry.test_result, "stage": entry.stage},
+                            "warnings": [],
+                        })
+                continue
 
             keep_dir = (Path(get_default_downloads_dir()) / host) if keep_raw_zip else None
 
@@ -861,6 +1088,7 @@ def process_remote_extraction(
                         entry,
                         Path(tmp_dir),
                         keep_raw_zip_dir=keep_dir,
+                        diagnose=diagnose,
                     )
                     if saved_raw_path is not None:
                         print(f"   {Color.GREEN}💾 Đã lưu bản .zip gốc tại: {saved_raw_path}{Color.RESET}")
@@ -926,16 +1154,24 @@ def process_remote_extraction(
         try:
             max_hist = int(m_config.LOCAL_SETTINGS.get("ui", {}).get("max_recent_history", 5))
             hist_mgr = RecentHistoryManager(m_config.HISTORY_FILE, max_items=max_hist)
-            first_valid_out = next((r.get("out_dir") for r in all_results if r.get("out_dir") and r.get("out_dir") != "-"), output_base)
+            default_hist_target = str(dl_dir) if download_only else output_base
+            first_valid_out = (
+                str(dl_dir)
+                if download_only
+                else next((r.get("out_dir") for r in all_results if r.get("out_dir") and r.get("out_dir") != "-"), default_hist_target)
+            )
             hist_mgr.record_session([host], sn_list, last_target_path=first_valid_out)
         except Exception:
             pass
 
     if export_csv and all_results and not list_only:
         show_summary(all_results)
-        csv_target = custom_csv_path if custom_csv_path else os.path.join(output_base, "Cycle_Time_Summary.csv")
-        export_cycle_time_summary_csv(all_results, csv_target)
-        retry_path = export_retry_csv(all_results, output_base)
+        if download_only:
+            retry_path = export_retry_csv(all_results, dl_dir)
+        else:
+            csv_target = custom_csv_path if custom_csv_path else os.path.join(output_base, "Cycle_Time_Summary.csv")
+            export_cycle_time_summary_csv(all_results, csv_target)
+            retry_path = export_retry_csv(all_results, output_base)
         if retry_path:
             print(f"   {Color.YELLOW}📋 Đã xuất danh sách lỗi để chạy lại tại: {from_long_path(str(retry_path))}{Color.RESET}")
 
@@ -964,7 +1200,18 @@ def is_remote_ip_target(raw_value):
 
 
 def run_batch_extraction(
-    batch_items, max_workers=4, export_csv=True, diagnose=False, *, extract_remote, show_summary
+    batch_items,
+    max_workers=4,
+    export_csv=True,
+    diagnose=False,
+    stages=None,
+    status_filter=None,
+    all_logs=False,
+    download_only=False,
+    keep_raw_zip=False,
+    *,
+    extract_remote,
+    show_summary,
 ):
     """
     Run extraction over a list of batch items (supports both Remote IP+SN items and Local Folder/Archive items).
@@ -999,9 +1246,8 @@ def run_batch_extraction(
             return host_locks[host_ip]
 
     def _worker_task(idx, item):
-        log_path, target_sn, output_base = item
-        if not output_base:
-            output_base = get_default_reports_dir()
+        log_path, target_sn, item_output_base = item
+        output_base = item_output_base if item_output_base else get_default_reports_dir()
 
         if is_remote_ip_target(log_path):
             if not target_sn:
@@ -1089,15 +1335,21 @@ def run_batch_extraction(
                         }
 
                 try:
+                    remote_out_base = (item_output_base or None) if download_only else output_base
                     rem_results = extract_remote(
                         raw_ip=host_ip,
                         raw_sn=target_sn,
-                        output_base_raw=output_base,
+                        output_base_raw=remote_out_base,
                         latest_n=1,
+                        keep_raw_zip=keep_raw_zip,
                         diagnose=diagnose,
                         interactive=False,
                         export_csv=False,
                         ssh_service=svc,
+                        stages=stages,
+                        status_filter=status_filter,
+                        all_logs=all_logs,
+                        download_only=download_only,
                     )
                     res_item = rem_results[0] if rem_results else {
                         "sn": target_sn,
@@ -1168,7 +1420,7 @@ def run_batch_extraction(
                 "sn": target_sn,
                 "source_target": log_path,
                 "output_base": output_base,
-                "unit_type": "Chassis 4U" if target_sn.startswith("FVB") else ("Fan 5U" if check_is_fan_5u_11jvx(folder_name=os.path.basename(log_path.rstrip("\\/"))) else ("Chassis 5U" if ("W47DG" in log_path or "5U_Dell" in log_path or "5U84" in log_path or "F8JVR" in log_path) else ("Chas S1H55" if check_is_s1h55(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H54" if check_is_s1h54(os.path.basename(log_path.rstrip("\\/"))) else ("Chassis" if target_sn.startswith("SGF") else ("PSU" if target_sn.startswith("PM") else ("Chas S1H41" if check_is_s1h41(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H42" if check_is_s1h42(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H44" if check_is_s1h44(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H47" if check_is_s1h47(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H48" if check_is_s1h48(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S3T80" if check_is_s3t80(os.path.basename(log_path.rstrip("\\/"))) else ("IO P61070" if check_is_p61070(os.path.basename(log_path.rstrip("\\/"))) else "IO"))))))))))))),
+                "unit_type": "Chassis 4U" if target_sn.startswith("FVB") else ("Fan 5U" if check_is_fan_5u_11jvx(folder_name=os.path.basename(log_path.rstrip("\\/"))) else ("Chassis 5U" if ("W47DG" in log_path or "5U_Dell" in log_path or "5U84" in log_path or "F8JVR" in log_path) else ("Chas S1H55" if check_is_s1h55(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H54" if check_is_s1h54(os.path.basename(log_path.rstrip("\\/"))) else ("Chassis" if target_sn.startswith("SGF") else ("PSU" if target_sn.startswith("PM") else ("Chas S1H41" if check_is_s1h41(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H42" if check_is_s1h42(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H44" if check_is_s1h44(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H47" if check_is_s1h47(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S1H48" if check_is_s1h48(os.path.basename(log_path.rstrip("\\/"))) else ("Chas S3T80" if check_is_s3t80(os.path.basename(log_path.rstrip("\\/"))) else ("IO P61070" if check_is_p61070(os.path.basename(log_path.rstrip("\\/"))) else ("IO P61071" if check_is_p61071(os.path.basename(log_path.rstrip("\\/"))) else ("IO P61073" if check_is_p61073(os.path.basename(log_path.rstrip("\\/"))) else ("IO P71558" if check_is_p71558(os.path.basename(log_path.rstrip("\\/"))) else "IO")))))))))))))))),
                 "controller": "-",
                 "status": "FAIL",
                 "error": str(e),

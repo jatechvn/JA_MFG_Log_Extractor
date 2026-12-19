@@ -38,6 +38,12 @@ DEFAULT_SETTINGS = {
         "enable_clipboard_hint": True,
         "max_recent_history": 5,
     },
+    "log_filter": {
+        "default_stages": ["rbod_fin2", "jbod_cto"],
+        "default_status": "PASS",
+        "auto_pick_latest": True,
+        "fallback_if_no_match": True,
+    },
 }
 
 
@@ -92,5 +98,13 @@ def _validate_settings(settings: Dict, path: Path) -> None:
             raise ValueError()
         if settings["ui"]["max_recent_history"] < 1:
             raise ValueError()
+        log_filter = settings["log_filter"]
+        stages = log_filter["default_stages"]
+        if not isinstance(stages, list) or not all(isinstance(s, str) and s.strip() for s in stages):
+            raise ValueError()
+        status_up = str(log_filter["default_status"]).strip().upper()
+        if status_up not in ("PASS", "FAIL", "RUN", "ALL"):
+            raise ValueError()
+        log_filter["default_status"] = status_up
     except ValueError as exc:
-        raise ValueError(f"IP, dải mạng, cổng hoặc chế độ kết nối không hợp lệ trong {path}.") from exc
+        raise ValueError(f"IP, dải mạng, cổng, chế độ kết nối hoặc log_filter không hợp lệ trong {path}.") from exc

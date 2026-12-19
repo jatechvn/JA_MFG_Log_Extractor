@@ -376,4 +376,110 @@
 - **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.8.7_Windows_x64.zip`, cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập vượt qua hoàn toàn.
 - **Tài liệu & Đồng bộ**: Đồng bộ `v1.8.7` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.
 
+## 2026-12-18 — Hỗ trợ HPE MSA 2070 32G FC Controller / IOM (`P71558-001`)
 
+- **Thay đổi triển khai**:
+  - Tạo [module/extract_p71558.py](../module/extract_p71558.py) (`check_is_p71558()`, `detect_p71558_controller()`, `prepare_p71558_data()`, `render_p71558_cli_report()`, `render_p71558_raw_report()`, `extract_p71558_logs()`): trích xuất đủ **7 lệnh MSA CLI** theo Section 5 FAIR trang 4–16 giống layout `S3T80-62001` (`show firmware-bundles`, `show system`, `show license`, `show fru detail`, `show fru secrets detail`, `show configuration` giữ đầy đủ cả Controller A & B + 24 SFF slots + 32Gb FC ports, và `show certificates` A & B từ bước `test_restore_defaults_factory_remove_certs`), đồng thời xác thực chéo `target_sn` theo Controller `RAID_IOM` (`UPPER IOM SLOT` / `LOWER IOM SLOT` trong `show frus detail` & `show configuration` + `redundancy`) và giữ nguyên fixture chassis midplane `J2PTD`.
+  - Đấu nối `IO P71558` vào [module/extraction_workflows.py](../module/extraction_workflows.py) (loại trừ xung đột với các detector chassis/PSU/RPC73, hỗ trợ `detect_sns_from_folder()` tách cả 2 SN controller, nhánh `elif is_p71558:` và fallback batch), [module/reporting.py](../module/reporting.py) (`"IO P71558": 2`), [module/cli_ui.py](../module/cli_ui.py) và [extract_mfg_logs.py](../extract_mfg_logs.py).
+  - Bổ sung 5 unit test trong [tests/test_p71558_reports.py](../tests/test_p71558_reports.py) và cập nhật [USERGUIDE.md](../USERGUIDE.md), [docs/AI_CONTEXT.md](AI_CONTEXT.md), [module/README.md](../module/README.md), [tests/README.md](../tests/README.md) và [SKILL.md](../.agents/skills/io-log-extractor/SKILL.md).
+- **Xác minh đã chạy**:
+  - `python -B -m unittest discover -s tests`: **115/115 OK** (gồm 5 tests mới trong `tests/test_p71558_reports.py`); `compileall` và `git diff --check` đều sạch; `CLI --help` giữ nguyên `SHA256[:12] = db1c42dd9943`.
+  - Chạy CLI thực tế vào `verify_20261218_p71558/` trên `rbod_fin2_test_uut0_P71558-001_1VAD4YB02J_1VAD4YB02S_20261001-104119` (và file `.zip`):
+    - `--target-sn 1VAD4YB02S` (`ctrlb`, thư mục & `.zip`): sinh `P71558-001_1VAD4YB02S/FW_1VAD4YB02S.txt` (**576 dòng / 21,209 B**, 575 CRLF, không newline cuối file, `SHA256[:12] = 1434605f4a4d`) và `FW_RAW_1VAD4YB02S.md` (**2,849 dòng / 80,899 B**, `SHA256[:12] = 86a5c18019a7`), khớp 100% giữa folder và `.zip`.
+    - `--target-sn 1VAD4YB02J` (`ctrla`) và auto-SN: sinh `P71558-001_1VAD4YB02J/FW_1VAD4YB02J.txt` (cùng `SHA256[:12] = 1434605f4a4d`) và `FW_RAW_1VAD4YB02J.md` (**2,849 dòng / 80,899 B**, `SHA256[:12] = 1dc1120e35a3`).
+    - `--cycle-time` xuất `Cycle_Time_Summary.csv`: `Product_Family = IO P71558`, `Part_Number = P71558-001`, `Station_ID = vnmctp116197`, `Cycle_Time_Short = 2h 12m 32s` (`7952s`), `Total_Steps = 64` (`56` Pass, `0` Fail, `8` Skip), `PASS`.
+  - Hồi quy trên raw thực tế khớp 100%: `P61070-001` (`1VAD4YB007`: `FW_1VAD4YB007.txt` `9,783 B` `ddb93518ab88`, `FW_RAW_1VAD4YB007.md` `26,018 B` `363a7dcb7c52`), `S3T80-62001` (`1VAD4ZB02Z`: `FW_1VAD4ZB02Z.txt` `21,076 B` `39645f3473fd`, `FW_RAW_1VAD4ZB02Z.md` `80,724 B` `dd24f8525954`), `S1H55-62001` (`1VAD59B00M`: `13,118 B` `d2896899756a`).
+- **Phạm vi chưa xác minh**:
+  - Chưa chạy live SSH/WinRM bridge, giao diện hộp thoại Windows UI tương tác và đóng gói `build.bat` / `dist/`.
+
+## 2026-12-18 — Nâng cấp `P61070-001` lên định dạng 7 lệnh FAIR PDF (trang 4–12)
+
+- **Thay đổi triển khai**:
+  - Cập nhật [module/extract_p61070.py](../module/extract_p61070.py) từ bản 5 lệnh lọc 1 controller sang **đủ 7 lệnh MSA CLI theo FAIR Rev J trang 4–12** (`show firmware-bundles`, `show system`, `show license`, `show frus detail`, `show frus secrets`, `show configuration` giữ đầy đủ Controller A & B + Midplane + PSU + 12/24 Drive Slots + Ports 16Gb A/B, và `show certificates` A & B sau reset cuối cùng dùng `_parse_last_xml_command_safe`), bổ sung `prepare_p61070_data()`, cập nhật `render_p61070_cli_report()` / `render_p61070_raw_report()` / `extract_p61070_logs()` với import cục bộ trong hàm (không circular import) và giữ nguyên toàn bộ helper dùng chung của các module anh em (`S1H41`–`S1H48`, `S3T80`, `P71558`).
+  - Gia cố guard `not is_p61070` trong [module/extraction_workflows.py](../module/extraction_workflows.py) trước các detector chassis/IOM và cập nhật nhãn hiển thị `IO P61070 (MSA 2070 16G FC)`.
+  - Cập nhật toàn bộ 6 unit tests trong [tests/test_p61070_reports.py](../tests/test_p61070_reports.py) cùng [USERGUIDE.md](../USERGUIDE.md), [docs/AI_CONTEXT.md](AI_CONTEXT.md), [module/README.md](../module/README.md), [tests/README.md](../tests/README.md) và [SKILL.md](../.agents/skills/io-log-extractor/SKILL.md).
+- **Xác minh đã chạy**:
+  - Kiểm tra thứ tự import độc lập (`module.extract_p61070`, `module.extract_s1h41`, `module.extract_s3t80`, `module.extract_p71558`, `extract_mfg_logs`): `IMPORT ORDERS OK`.
+  - `python -B -m unittest discover -s tests`: **114/114 OK**; `compileall` và `git diff --check` đều sạch; `CLI --help` giữ nguyên `SHA256[:12] = db1c42dd9943`.
+  - Chạy CLI thực tế vào `verify_20261218_p61070/` trên `rbod_fin2_test_uut0_P61070-001_1VAD4YB005_1VAD4YB00T_20260929-074944` (và file `.zip`):
+    - `--target-sn 1VAD4YB005` (`ctrla`, thư mục, `.zip`, auto-SN): sinh `P61070-001_1VAD4YB005/FW_1VAD4YB005.txt` (**576 dòng / 21,012 B**, 575 CRLF, không newline cuối file, `SHA256[:12] = 80bf8631549a`) và `FW_RAW_1VAD4YB005.md` (**2,849 dòng / 80,672 B**, `SHA256[:12] = 538b59aab487`), khớp 100% giữa folder / `.zip` / auto-SN.
+    - `--target-sn 1VAD4YB00T` (`ctrlb`): sinh `P61070-001_1VAD4YB00T/FW_1VAD4YB00T.txt` (`SHA256[:12] = 80bf8631549a`) và `FW_RAW_1VAD4YB00T.md` (**2,849 dòng / 80,672 B**, `SHA256[:12] = 6e5ead23dab2`).
+    - `--cycle-time` xuất `Cycle_Time_Summary.csv`: `Product_Family = IO P61070`, `Part_Number = P61070-001`, `Station_ID = vnmctp116199`, `Cycle_Time_Short = 2h 09m 36s` (`7776s`), `Total_Steps = 64` (`56` Pass, `0` Fail, `8` Skip), `PASS`.
+    - Gói `P61070-001` cũ (`1VAD4YB007`, `ctrlb`): xuất `FW_1VAD4YB007.txt` (**576 dòng / 21,056 B**, `SHA256[:12] = 7f78b83a613d`) và `FW_RAW_1VAD4YB007.md` (**2,849 dòng / 80,719 B**, `SHA256[:12] = 1c76e40ad916`).
+  - Hồi quy thực tế khớp 100%: `P71558-001` (`1VAD4YB02S`: `1434605f4a4d` / `86a5c18019a7`), `S3T80-62001` (`1VAD4ZB02Z`: `39645f3473fd` / `dd24f8525954`), `S1H55-62001` (`1VAD59B00M`: `d2896899756a`).
+- **Phạm vi chưa xác minh**:
+  - Chưa chạy live SSH/WinRM bridge, giao diện hộp thoại Windows UI tương tác và đóng gói `build.bat` / `dist/`.
+
+## 2026-12-18 — Hỗ trợ HPE MSA 2070 iSCSI Controller / IOM (`P61071-001`)
+
+- **Phạm vi thay đổi**:
+  - Thêm `module/extract_p61071.py` hỗ trợ HPE MSA 2070 iSCSI Controller / IOM (`P61071-001`, `unit_type = "IO P61071"`), trích xuất 7 lệnh CLI chuẩn FAIR Rev J (pages 4–13) không gồm `# show advanced-settings`, tái sử dụng `_render_ports_iscsi_s1h44`, giữ nguyên 2 Controller A/B, Midplane, PSU 1/2, 12/24 Drive Slots, 8 cổng 10/25GbE iSCSI (`Port Details` 11 trường) và `show certificates` cho cả Controller A/B, kiểm tra SN qua `RAID_IOM` FRU (`UPPER IOM SLOT` / `LOWER IOM SLOT`) và `redundancy`.
+  - Nối vào `module/extraction_workflows.py`, `module/reporting.py`, `module/cli_ui.py`, `extract_mfg_logs.py`; bổ sung 5 unit test trong `tests/test_p61071_reports.py`; cập nhật `USERGUIDE.md`, `docs/AI_CONTEXT.md`, `module/README.md`, `tests/README.md`, `.agents/skills/io-log-extractor/SKILL.md`.
+- **Kết quả xác minh đã chạy**:
+  - Unit tests: `python -B -m unittest discover -s tests` → `119/119 OK`.
+  - CLI `--help` hash: `HELP_SHA256 = db1c42dd9943`.
+  - Trích xuất raw thật & `.zip` (`rbod_fin2_test_uut0_P61071-001_1VAD4YB00W_1VAD4YB00Y_20260930-133654`, lưu tại `verify_20261218_p61071/`):
+    - `1VAD4YB00Y` (raw & `.zip` khớp byte): `P61071-001_1VAD4YB00Y/FW_1VAD4YB00Y.txt` (`680` dòng / `21,744` B, SHA256 `02ad7937e2e4`), `FW_RAW_1VAD4YB00Y.md` (`3,065` dòng / `89,618` B, SHA256 `1ae719280e0f`).
+    - `1VAD4YB00W` (`--target-sn 1VAD4YB00W` & auto-detect): `FW_1VAD4YB00W.txt` (`02ad7937e2e4`), `FW_RAW_1VAD4YB00W.md` (`3,065` dòng / `89,618` B, `71936dfc20d2`).
+    - Cycle time (`--cycle-time`): `2h 07m 34s` (`7654s`, `64` bước: `56` PASS, `0` FAIL, `8` SKIP, `PASS`).
+    - Hồi quy thực tế khớp 100%: `P61070-001` (`1VAD4YB005`: `80bf8631549a` / `538b59aab487`), `P71558-001` (`1VAD4YB02S`: `1434605f4a4d` / `86a5c18019a7`), `S3T80-62001` (`1VAD4ZB02Z`: `39645f3473fd` / `dd24f8525954`), `S1H55-62001` (`1VAD59B00M`: `d2896899756a`).
+- **Phạm vi chưa xác minh**:
+  - Chưa chạy live SSH/WinRM bridge, giao diện hộp thoại Windows UI tương tác và đóng gói `build.bat` / `dist/`.
+
+## 2026-12-18 — Hỗ trợ HPE MSA 2070 SAS Controller / IOM (`P61073-001`)
+
+- **Phạm vi thay đổi**:
+  - Thêm `module/extract_p61073.py` hỗ trợ HPE MSA 2070 SAS Controller / IOM (`P61073-001`, `unit_type = "IO P61073"`), trích xuất 7 lệnh CLI chuẩn FAIR Rev J (pages 4–12) không gồm `# show advanced-settings`, tái sử dụng `_render_ports_sas_s1h48` (`Topo(C)`, `Lanes Expected`, `Active Lanes`, `Disabled Lanes`), giữ nguyên 2 Controller A/B, Midplane (`J2PTD` / `CN0J2PTDSGW005BP0006A00`), PSU 1/2 (`DYJW5`), 12/24 Drive Slots, 8 cổng 12Gb SAS và `show certificates` cho cả Controller A/B, kiểm tra SN qua `RAID_IOM` FRU (`UPPER IOM SLOT` / `LOWER IOM SLOT`) và `redundancy`.
+  - Nối vào `module/extraction_workflows.py`, `module/reporting.py`, `module/cli_ui.py`, `extract_mfg_logs.py`; bổ sung 5 unit test trong `tests/test_p61073_reports.py`; cập nhật `USERGUIDE.md`, `docs/AI_CONTEXT.md`, `module/README.md`, `tests/README.md`, `.agents/skills/io-log-extractor/SKILL.md`.
+- **Kết quả xác minh đã chạy**:
+  - Unit tests: `python -B -m unittest discover -s tests` → `124/124 OK`.
+  - CLI `--help` hash: `HELP_SHA256 = db1c42dd9943`.
+  - Trích xuất raw thật & `.zip` (`rbod_fin2_test_uut0_P61073-001_1VAD4YB02B_1VAD4YB01W_20260929-150312`, lưu tại `verify_20261218_p61073/`):
+    - `1VAD4YB02B` (raw, auto-detect & `.zip` khớp byte 100%, `--verify-sample` PASS): `P61073-001_1VAD4YB02B/FW_1VAD4YB02B.txt` (`576` dòng / `20,683` B, SHA256 `e383f9bdc9db`), `FW_RAW_1VAD4YB02B.md` (`2,705` dòng / `75,130` B, SHA256 `f877849ae5bb`).
+    - `1VAD4YB01W` (`--target-sn 1VAD4YB01W`): `FW_1VAD4YB01W.txt` (`576` dòng / `20,683` B, `e383f9bdc9db`), `FW_RAW_1VAD4YB01W.md` (`2,705` dòng / `75,130` B, `58966c2c9c4f`).
+    - Cycle time (`--cycle-time`): `2h 12m 16s` (`7936s`, `64` bước: `56` PASS, `0` FAIL, `8` SKIP, `PASS`, `Product_Family='IO P61073'`, `Part_Number='P61073-001'`).
+    - Hồi quy thực tế khớp 100%: `P61071-001` (`1VAD4YB00Y`: `02ad7937e2e4` / `1ae719280e0f`), `P61070-001` (`1VAD4YB005`: `80bf8631549a` / `538b59aab487`), `P71558-001` (`1VAD4YB02S`: `1434605f4a4d` / `86a5c18019a7`), `S3T80-62001` (`1VAD4ZB02Z`: `39645f3473fd` / `dd24f8525954`).
+- **Phạm vi chưa xác minh**:
+  - Chưa chạy live SSH/WinRM bridge, giao diện hộp thoại Windows UI tương tác và đóng gói `build.bat` / `dist/`.
+
+## 2026-12-19 — Gói A: Lọc mặc định `rbod_fin2`/`jbod_cto` + `PASS` + mới nhất, đọc trạng thái `.zip` từ xa & `--download-only`
+
+- **Phạm vi thay đổi**:
+  - Cấu hình `log_filter` trong `module/local_config.py`, `module/config.py` và `config_sample.json` (bảo toàn nguyên vẹn `config.json` cục bộ; cấu hình cũ thiếu `log_filter` tự kế thừa mặc định `default_stages=["rbod_fin2", "jbod_cto"]`, `default_status="PASS"`, `auto_pick_latest=True`, `fallback_if_no_match=True`).
+  - `module/log_finder.py`: bổ sung `detect_log_stage()`, property `RemoteLogEntry.stage` (giữ nguyên positional constructor), `normalize_stage_filter()`, `normalize_status_filter()`, `entry_matches_stages()`, `FilteredLogResult`, `apply_smart_log_filter()` (fallback 2 tầng an toàn: tầng 1 giữ `PASS` nới công đoạn cho PSU/`chassis_generic`/`rbod_bft`; tầng 2 chỉ mở khi `allow_status_fallback=True` ở chế độ tương tác/`--list-only`), mở rộng `filter_entries()` tương thích ngược, và thêm `inspect_zip_test_result()`.
+  - `module/remote_fetcher.py`: mở rộng `_build_linux_find_command()` (`unzip -p` + fallback `python3`/`python`) và `_build_windows_find_command()` (`System.IO.Compression.ZipFile` read-only, đọc chunk cuộn 64 KB) để nhận diện `PASS`/`FAIL`/`RUN` trực tiếp bên trong file `.zip` mà không tải cả archive.
+  - `module/extraction_workflows.py`, `extract_mfg_logs.py`, `module/cli_ui.py`: bổ sung cờ `--stage`, `--status`, `--all-logs`, `--download-only`; mặc định `--diagnose` nới `--status` sang `all`; chế độ tương tác hỗ trợ gõ `S` để hiện lại toàn bộ gói bị ẩn; `--download-only` tải full archive (`selective=False`) vào `downloads/<IP>/` (hoặc `--output-dir`); batch CSV chuyển tiếp đầy đủ các cờ lọc; `non-interactive` từ chối tự tải log `FAIL` và xuất `retry_failed.csv`.
+  - Cập nhật `USERGUIDE.md`, `docs/AI_CONTEXT.md`, `module/README.md` và thêm 10 unit test trong `tests/test_remote_log_filter.py`.
+- **Kết quả xác minh đã chạy**:
+  - `python -B -m py_compile ...` → PASS (`165ms`).
+  - `python -B -m unittest tests.test_remote_log_filter -v` → `10/10 OK` (gồm chạy thật PowerShell `_build_windows_find_command()` trên `.zip` PASS/FAIL/RUN và thư mục PASS cục bộ).
+  - `python -B -m unittest discover -s tests` → `134/134 OK` (`124` cũ + `10` mới).
+  - `python -B extract_mfg_logs.py --help` → exit 0, hiển thị đầy đủ `--stage`, `--status`, `--all-logs`, `--download-only`.
+- **Phạm vi chưa xác minh**:
+  - Chưa chạy live SSH/WinRM bridge tới trạm test thật, chưa kiểm tra Linux shell command trên host Linux thật và chưa đóng gói lại `build.bat` / `dist/`.
+
+## 2026-12-19 — Gói B & Gói C: Cột `Công đoạn`, dedup `--batch-dir`, Selective Fast Fetch theo công đoạn & Quét đa trạm (`--fleet-scan`)
+
+- **Gói B (đã xác minh xanh trước khi làm Gói C)**:
+  - `module/log_finder.py`: nâng bảng hiển thị lên 6 cột có cột `Công đoạn` (`format_stage_label()`, `_stage_color()`, giữ thẳng hàng & wrap màn hình hẹp 20–140 cột); thêm `inspect_local_log_test_result()`, `get_local_log_timestamp()`, `select_best_local_batch_items()`.
+  - `extract_mfg_logs.py`: `scan_parent_folder_for_logs()` mặc định khử trùng theo SN và ưu tiên `PASS` mới nhất của `rbod_fin2`/`jbod_cto` (giữ nguyên toàn bộ SN trong gói đa SN và fixture không metadata `-`; `--cycle-time` mặc định giữ toàn bộ run trừ khi truyền `--stage`/`--status`).
+  - `module/remote_fetcher.py` & `module/extraction_workflows.py`: thêm `SELECTIVE_STAGE_STEP_KEYWORDS`, `get_selective_step_keywords()`, `should_keep_selective_relpath()`; tối ưu Selective Fast Fetch riêng cho `rbod_fin2` và `jbod_cto` (tự động tắt khi bật `--diagnose`, fallback giữ tất cả step nếu bố cục lạ).
+- **Gói C**:
+  - `module/config.py` & `module/bridge.py` & `module/remote_fetcher.py`: bổ sung `BridgeSessionPool` thread-safe (tối đa `4` kênh/kết nối SSH, hỗ trợ `bridge_pool` tùy chọn trên `SshLogService`).
+  - `module/fleet_scanner.py`: quét đa trạm 2 pha (`resolve_fleet_target_ips()`, `scan_fleet_for_sns()`, `is_transient_bridge_error()` quét bù tuần tự lỗi kênh thoáng qua, `format_fleet_hits_table_colored()` 6 cột có cột `Trạm`, `apply_smart_fleet_filter()` dùng chung quy tắc Gói A, `process_fleet_extraction()` hỗ trợ trích báo cáo, `--download-only`, `--list-only` và phím `S`).
+  - `extract_mfg_logs.py` & `module/cli_ui.py`: thêm cờ `--fleet-scan [SCOPE]`, `--scan-timeout` và menu `[8]`.
+- **Kết quả xác minh đã chạy**:
+  - `python -B -m py_compile ...` → PASS (`199ms`).
+  - **Gate B**: `tests.test_package_b_features` (`5/5 OK`, gồm nén selective thật qua PowerShell Windows) + 134 test cũ (`139/139 OK`).
+  - **Gate C**: `tests.test_fleet_scanner` (`6/6 OK`) và toàn bộ bộ test (`145/145 OK`).
+  - `python -B extract_mfg_logs.py --help` → exit 0, hiển thị đầy đủ `--stage`, `--status`, `--all-logs`, `--download-only`, `--fleet-scan`, `--scan-timeout`.
+- **Phạm vi chưa xác minh**:
+  - Chưa chạy live SSH/WinRM bridge đa trạm tới Line 1–3 thật, chưa chạy Linux shell precompress trên host Linux thật và chưa đóng gói lại `build.bat` / `dist/`.
+
+## Release v1.8.8 — 2026-12-19
+
+- **Phát hành v1.8.8 hoàn thiện 4 Controller HPE MSA (`P61070`, `P61071`, `P61073`, `P71558`), Lọc Log Thông minh & Quét Đa Trạm (`--fleet-scan`)**:
+  - Tích hợp [module/extract_p61071.py](../module/extract_p61071.py), [module/extract_p61073.py](../module/extract_p61073.py), [module/extract_p71558.py](../module/extract_p71558.py), [module/fleet_scanner.py](../module/fleet_scanner.py), nâng cấp [module/extract_p61070.py](../module/extract_p61070.py), [module/log_finder.py](../module/log_finder.py), [module/remote_fetcher.py](../module/remote_fetcher.py), [module/bridge.py](../module/bridge.py) (`BridgeSessionPool`) và [module/extraction_workflows.py](../module/extraction_workflows.py).
+- **Bộ Kiểm Thử Toàn Diện**: 145 unit tests đạt 100% pass (bổ sung 35 tests mới), bytecode compileall sạch, CLI help smoke test pass.
+- **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.8.8_Windows_x64.zip`, cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập vượt qua hoàn toàn.
+- **Tài liệu & Đồng bộ**: Đồng bộ `v1.8.8` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình `config.json` và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.

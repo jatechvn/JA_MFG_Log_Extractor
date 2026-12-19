@@ -14,7 +14,7 @@ from .local_config import load_local_config
 
 
 APP_NAME = "JA_MFG_Log_Extractor"
-APP_VERSION = "1.8.7"
+APP_VERSION = "1.8.8"
 
 
 def get_script_dir() -> Path:
@@ -77,6 +77,12 @@ def load_active_settings() -> Dict[str, Any]:
             "enable_clipboard_hint": True,
             "max_recent_history": 5,
         },
+        "log_filter": {
+            "default_stages": ["rbod_fin2", "jbod_cto"],
+            "default_status": "PASS",
+            "auto_pick_latest": True,
+            "fallback_if_no_match": True,
+        },
     }
 
 
@@ -122,6 +128,12 @@ except ValueError as exc:
             "enable_clipboard_hint": True,
             "max_recent_history": 5,
         },
+        "log_filter": {
+            "default_stages": ["rbod_fin2", "jbod_cto"],
+            "default_status": "PASS",
+            "auto_pick_latest": True,
+            "fallback_if_no_match": True,
+        },
     }
 
 DEFAULT_SSH_USER = os.environ.get("LOG_DL_SSH_USER", LOCAL_SETTINGS["ssh"]["username"])
@@ -153,3 +165,13 @@ SSH_CONNECT_TIMEOUT_SEC = int(os.environ.get("LOG_DL_CONNECT_TIMEOUT", "15"))
 SSH_KEEPALIVE_INTERVAL_SEC = int(os.environ.get("LOG_DL_KEEPALIVE", "15"))
 SFTP_MAX_RETRIES = int(os.environ.get("LOG_DL_MAX_RETRIES", "3"))
 ENABLE_REMOTE_PRECOMPRESS = os.environ.get("LOG_DL_PRECOMPRESS", "1").lower() in ("1", "true", "yes")
+
+DEFAULT_LOG_STAGES = tuple(LOCAL_SETTINGS["log_filter"]["default_stages"])
+DEFAULT_LOG_STATUS = str(LOCAL_SETTINGS["log_filter"]["default_status"]).upper()
+DEFAULT_AUTO_PICK_LATEST = bool(LOCAL_SETTINGS["log_filter"]["auto_pick_latest"])
+DEFAULT_FALLBACK_IF_NO_MATCH = bool(LOCAL_SETTINGS["log_filter"]["fallback_if_no_match"])
+
+SSH_SCAN_TIMEOUT_SEC = int(os.environ.get("LOG_DL_SCAN_TIMEOUT", "5"))
+MAX_BRIDGE_CHANNELS_PER_CONN = int(os.environ.get("LOG_DL_MAX_BRIDGE_CHANNELS", "4"))
+DEFAULT_BRIDGE_FLEET_WORKERS = int(os.environ.get("LOG_DL_BRIDGE_FLEET_WORKERS", "8"))
+DEFAULT_FLEET_WORKERS = int(os.environ.get("LOG_DL_FLEET_WORKERS", "12"))

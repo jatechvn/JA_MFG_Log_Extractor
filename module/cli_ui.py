@@ -10,6 +10,9 @@ from .extract_chassis_2u12 import check_is_chassis_2u12, check_is_chassis_2u24
 from .extract_fan_5u import check_is_fan_5u_11jvx
 from .extract_iom_6ghwj import check_is_iom_6ghwj, check_is_iom_xr0pc
 from .extract_p61070 import check_is_p61070
+from .extract_p61071 import check_is_p61071
+from .extract_p61073 import check_is_p61073
+from .extract_p71558 import check_is_p71558
 from .extract_s1h41 import check_is_s1h41
 from .extract_s1h42 import check_is_s1h42
 from .extract_s1h44 import check_is_s1h44
@@ -617,7 +620,11 @@ def run_remote_interactive_mode(*, extract_remote):
         set_clipboard_text,
     )
 
-    print(f"\n{Color.BRIGHT_YELLOW}📌 [Remote IP + SN Mode] Trích xuất trực tiếp từ Trạm Test (Bridge {m_config.LOCAL_SETTINGS['bridge']['host']} ➜ {m_config.DEFAULT_IP_PREFIX}.*.*):{Color.RESET}\n")
+    print(f"\n{Color.BRIGHT_YELLOW}📌 [Remote IP + SN Mode] Trích xuất trực tiếp từ Trạm Test (Bridge {m_config.LOCAL_SETTINGS['bridge']['host']} ➜ {m_config.DEFAULT_IP_PREFIX}.*.*):{Color.RESET}")
+    cfg_filter = m_config.LOCAL_SETTINGS.get("log_filter", {})
+    default_stages = ", ".join(cfg_filter.get("default_stages", ["rbod_fin2", "jbod_cto"]))
+    default_status = str(cfg_filter.get("default_status", "PASS")).upper()
+    print(f"   {Color.GRAY}Mặc định lọc: {default_stages} │ {default_status} │ Mới nhất (gõ 'S' khi chọn để xem tất cả){Color.RESET}\n")
 
     active_service = None
     active_host = None
@@ -781,9 +788,123 @@ def run_remote_interactive_mode(*, extract_remote):
             active_service.disconnect()
 
 
+def run_fleet_interactive_mode(*, extract_fleet):
+    """
+    Interactive Mode [8]: Scan multiple stations (Line 1-3) to find SN(s) without remembering IP,
+    applying default smart filter (rbod_fin2/jbod_cto + PASS + latest), and extract / download / list.
+    """
+    from module import config as m_config
+    from module.smart_actions import (
+        RecentHistoryManager,
+        open_output_target,
+        resolve_best_report_target,
+        set_clipboard_text,
+    )
+
+    print(f"\n{Color.BRIGHT_YELLOW}🛰 [Fleet Scan Mode] Quét đa trạm tìm SN không cần nhớ IP (Bridge {m_config.LOCAL_SETTINGS['bridge']['host']} ➜ Line 1–3):{Color.RESET}")
+    cfg_filter = m_config.LOCAL_SETTINGS.get("log_filter", {})
+    default_stages = ", ".join(cfg_filter.get("default_stages", ["rbod_fin2", "jbod_cto"]))
+    default_status = str(cfg_filter.get("default_status", "PASS")).upper()
+    print(f"   {Color.GRAY}Mặc định lọc: {default_stages} │ {default_status} │ Mới nhất (gõ 'S' khi chọn để xem tất cả){Color.RESET}\n")
+
+    while True:
+        scope_prompt = (
+            f"{Color.BRIGHT_YELLOW}📌 [1/3] Phạm vi quét (VD: line3, line2, line1, 172-195, all):{Color.RESET}\n"
+            f"   {Color.CYAN}👉 Enter = mặc định [all: Line 1–3 active]: {Color.RESET}"
+        )
+        raw_scope = safe_input(scope_prompt) or "all"
+
+        recent_sns = []
+        try:
+            max_hist = int(m_config.LOCAL_SETTINGS.get("ui", {}).get("max_recent_history", 5))
+            recent_sns = RecentHistoryManager(m_config.HISTORY_FILE, max_items=max_hist).get_recent_sns()
+        except Exception:
+            recent_sns = []
+
+        while True:
+            clip_preview = get_sn_from_clipboard(allow_multiple=True)
+            clip_hint = (
+                f"Enter để lấy từ Clipboard: {Color.BOLD}{Color.WHITE}{clip_preview}{Color.RESET}{Color.GRAY}"
+                if clip_preview
+                else "Enter để tự động lấy SN từ Clipboard"
+            )
+            recent_line = f"   {Color.GRAY}🕒 SN gần đây: {', '.join(recent_sns)}{Color.RESET}\n" if recent_sns else ""
+            sn_prompt = (
+                f"\n{Color.BRIGHT_YELLOW}📌 [2/3] Nhập Serial Number cần tìm (nhiều SN cách nhau dấu phẩy):{Color.RESET}\n"
+                f"{recent_line}"
+                f"   {Color.GRAY}({clip_hint}){Color.RESET}\n"
+                f"   {Color.CYAN}👉 {Color.RESET}"
+            )
+            raw_sn = safe_input(sn_prompt)
+            if not raw_sn:
+                raw_sn = get_sn_from_clipboard(allow_multiple=True)
+                if raw_sn:
+                    print(f"   {Color.GREEN}📋 Đã lấy SN từ Clipboard: {Color.BOLD}{Color.WHITE}{raw_sn}{Color.RESET}")
+            if raw_sn:
+                break
+            if not sys.stdin.isatty():
+                return None
+            print(f"   {Color.RED}✖ Serial Number trống. Vui lòng nhập hoặc copy SN!{Color.RESET}")
+
+        print(f"\n{Color.BRIGHT_YELLOW}📌 [3/3] Chọn hành động sau khi quét:{Color.RESET}")
+        print(f"   {Color.CYAN}[1]{Color.RESET} Trích báo cáo (Selective Fast Fetch)")
+        print(f"   {Color.CYAN}[2]{Color.RESET} Chỉ tải file .zip gốc về downloads/ (--download-only)")
+        print(f"   {Color.CYAN}[3]{Color.RESET} Chỉ quét liệt kê (--list-only)")
+        mode_k = get_single_key_choice(
+            f"   {Color.CYAN}👉 Chọn nhanh [1/2/3] (Enter = 1): {Color.RESET}",
+            ["1", "2", "3"],
+            default_key="1",
+        )
+        dl_only = mode_k == "2"
+        list_only = mode_k == "3"
+
+        results = []
+        try:
+            results = extract_fleet(
+                raw_scope=raw_scope,
+                raw_sn=raw_sn,
+                interactive=(not list_only and sys.stdin.isatty()),
+                export_csv=(not list_only),
+                list_only=list_only,
+                download_only=dl_only,
+            )
+        except Exception as exc:
+            print(f"\n{Color.RED}✖ Lỗi quét đa trạm: {exc}{Color.RESET}\n")
+
+        default_target = get_default_downloads_dir() if dl_only else get_default_reports_dir()
+        best_target, _ = resolve_best_report_target(results, default_target)
+        target_str = from_long_path(str(best_target)) if best_target else from_long_path(default_target)
+
+        if not sys.stdin.isatty():
+            return target_str
+
+        while True:
+            print(f"\n{Color.GRAY}─────────────────────────────────────────────────────────────────────────────{Color.RESET}")
+            print(f"   {Color.BRIGHT_YELLOW}⚡ Thao tác nhanh (Đích: {Color.WHITE}{target_str}{Color.BRIGHT_YELLOW}):{Color.RESET}")
+            print(f"   {Color.CYAN}[O]{Color.RESET} 📂 Mở thư mục  │  {Color.CYAN}[C]{Color.RESET} 📋 Copy đường dẫn  │  {Color.CYAN}[1]{Color.RESET} 🛰 Quét tiếp SN khác  │  {Color.CYAN}[R]{Color.RESET} 🏠 Menu  │  {Color.CYAN}[Enter/Q]{Color.RESET} 🚪 Thoát")
+            act = get_single_key_choice(
+                f"   {Color.CYAN}👉 Chọn nhanh [O/C/1/R/Q] (Enter = Thoát): {Color.RESET}",
+                ["O", "C", "1", "R", "Q"],
+                default_key="Q",
+            )
+            if act == "O":
+                open_output_target(target_str, select_file=False)
+                continue
+            if act == "C":
+                set_clipboard_text(target_str)
+                print(f"   {Color.GREEN}📋 Đã copy: {target_str}{Color.RESET}")
+                continue
+            if act == "1":
+                break
+            if act == "R":
+                return "__RETURN_MENU__"
+            return "__QUIT__"
+
+
 def run_interactive_menu_once(
     *, show_header, run_remote, run_batch_extraction, generate_sample_csv,
     parse_csv_file, scan_parent_folder_for_logs, run_cycle_time_analysis,
+    run_fleet=None,
 ):
     """
     Runs one cycle of the interactive CLI menu. Returns last output directory for post-action handling.
@@ -799,10 +920,11 @@ def run_interactive_menu_once(
     print(f"   {Color.CYAN}[5]{Color.RESET} 📝 Tạo file CSV mẫu (mau_danh_sach_log.csv)")
     print(f"   {Color.CYAN}[6]{Color.RESET} ⏱  Phân tích nhanh Cycle Time & Chẩn đoán lỗi (Cycle Time & Failure Analyzer)")
     print(f"   {Color.CYAN}[7]{Color.RESET} 🔍 Đối chiếu kết quả với thư mục Golden Sample (Golden Sample Diff Verifier)")
+    print(f"   {Color.CYAN}[8]{Color.RESET} 🛰  Quét đa trạm tìm SN không cần nhớ IP (Fleet Scan Line 1–3)")
     print(f"   {Color.CYAN}[O]{Color.RESET} 📂 Mở nhanh thư mục báo cáo ({from_long_path(get_default_reports_dir())})\n")
 
-    prompt_str = f"   {Color.CYAN}👉 Chọn nhanh số (1-7, O) hoặc nhấn Enter để chọn [1]: {Color.RESET}"
-    mode_choice = get_single_key_choice(prompt_str, ["1", "2", "3", "4", "5", "6", "7", "O"], default_key="1")
+    prompt_str = f"   {Color.CYAN}👉 Chọn nhanh số (1-8, O) hoặc nhấn Enter để chọn [1]: {Color.RESET}"
+    mode_choice = get_single_key_choice(prompt_str, ["1", "2", "3", "4", "5", "6", "7", "8", "O"], default_key="1")
 
     if mode_choice == "O":
         rep_dir = get_default_reports_dir()
@@ -813,6 +935,9 @@ def run_interactive_menu_once(
 
     if mode_choice == "1":
         return run_remote()
+
+    if mode_choice == "8" and run_fleet is not None:
+        return run_fleet()
 
     elif mode_choice == "5":
         generate_sample_csv("mau_danh_sach_log.csv")
@@ -950,7 +1075,7 @@ def run_interactive_menu_once(
                 is_fan_5u_pkg = check_is_fan_5u_11jvx(folder_name=os.path.basename(input_dir.rstrip("\\/"))) or sn_item.startswith("FTV")
                 is_2u12_pkg = check_is_chassis_2u12(folder_name=os.path.basename(input_dir.rstrip("\\/")))
                 is_2u24_pkg = check_is_chassis_2u24(folder_name=os.path.basename(input_dir.rstrip("\\/")))
-                unit_tag = "Chassis 4U" if sn_item.startswith("FVB") else ("Fan 5U" if is_fan_5u_pkg else ("Chassis 5U" if ("W47DG" in input_dir or "5U_Dell" in input_dir or "5U84" in input_dir or "F8JVR" in input_dir) else ("Chas 2U12" if is_2u12_pkg else ("Chas 2U24" if is_2u24_pkg else ("Chas S1H55" if check_is_s1h55(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H54" if check_is_s1h54(os.path.basename(input_dir.rstrip("\\/"))) else ("Chassis" if sn_item.startswith("SGF") else ("PSU" if sn_item.startswith("PM") else ("Chas S1H41" if check_is_s1h41(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H42" if check_is_s1h42(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H44" if check_is_s1h44(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H47" if check_is_s1h47(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H48" if check_is_s1h48(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S3T80" if check_is_s3t80(os.path.basename(input_dir.rstrip("\\/"))) else ("IO P61070" if check_is_p61070(os.path.basename(input_dir.rstrip("\\/"))) else ("IOM 6GHWJ" if check_is_iom_6ghwj(folder_name=os.path.basename(input_dir.rstrip("\\/"))) else ("IOM XR0PC" if check_is_iom_xr0pc(folder_name=os.path.basename(input_dir.rstrip("\\/"))) else "IO")))))))))))))))))
+                unit_tag = "Chassis 4U" if sn_item.startswith("FVB") else ("Fan 5U" if is_fan_5u_pkg else ("Chassis 5U" if ("W47DG" in input_dir or "5U_Dell" in input_dir or "5U84" in input_dir or "F8JVR" in input_dir) else ("Chas 2U12" if is_2u12_pkg else ("Chas 2U24" if is_2u24_pkg else ("Chas S1H55" if check_is_s1h55(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H54" if check_is_s1h54(os.path.basename(input_dir.rstrip("\\/"))) else ("Chassis" if sn_item.startswith("SGF") else ("PSU" if sn_item.startswith("PM") else ("Chas S1H41" if check_is_s1h41(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H42" if check_is_s1h42(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H44" if check_is_s1h44(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H47" if check_is_s1h47(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S1H48" if check_is_s1h48(os.path.basename(input_dir.rstrip("\\/"))) else ("Chas S3T80" if check_is_s3t80(os.path.basename(input_dir.rstrip("\\/"))) else ("IO P61070" if check_is_p61070(os.path.basename(input_dir.rstrip("\\/"))) else ("IO P61071" if check_is_p61071(os.path.basename(input_dir.rstrip("\\/"))) else ("IO P61073" if check_is_p61073(os.path.basename(input_dir.rstrip("\\/"))) else ("IO P71558" if check_is_p71558(os.path.basename(input_dir.rstrip("\\/"))) else ("IOM 6GHWJ" if check_is_iom_6ghwj(folder_name=os.path.basename(input_dir.rstrip("\\/"))) else ("IOM XR0PC" if check_is_iom_xr0pc(folder_name=os.path.basename(input_dir.rstrip("\\/"))) else "IO"))))))))))))))))))))
                 print(f"\n{Color.BRIGHT_YELLOW}⚡ [TỰ ĐỘNG CHỌN SN {unit_tag.upper()}]:{Color.RESET} {Color.BOLD}{Color.WHITE}{sn_item}{Color.RESET}")
                 target_sn_raw = sn_item
             else:

@@ -4,9 +4,10 @@ import ipaddress
 import logging
 import os
 import socket
+import threading
 import warnings
 from dataclasses import dataclass, field
-from typing import Optional, Union
+from typing import Callable, List, Optional, Tuple, Union
 
 import paramiko
 
@@ -111,6 +112,7 @@ class BridgeConnector:
         self.settings = settings
         self._client: Optional[paramiko.SSHClient] = None
         self._selected_transport = settings.transport
+        self._lock = threading.Lock()
 
     def _candidate_passwords(self) -> list[str]:
         pwd = self.settings.resolve_password()
@@ -162,27 +164,129 @@ class BridgeConnector:
         ) from last_winrm_exc
 
     def _open_ssh(self, host: str, port: int, password: str, timeout: int) -> paramiko.Channel:
-        if self._client is None:
-            client = paramiko.SSHClient()
-            client.load_system_host_keys()
-            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-            try:
-                client.connect(
-                    self.settings.host, port=self.settings.ssh_port,
-                    username=self.settings.username, password=password,
-                    timeout=timeout, banner_timeout=timeout, auth_timeout=timeout,
-                    allow_agent=False, look_for_keys=False,
-                )
-                client.get_transport().set_keepalive(15)
-            except (paramiko.SSHException, OSError):
-                client.close()
-                raise
-            self._client = client
-        return self._client.get_transport().open_channel(
+        with self._lock:
+            tp = self._client.get_transport() if self._client is not None else None
+            if self._client is None or tp is None or not tp.is_active():
+                if self._client is not None:
+                    self._client.close()
+                    self._client = None
+                client = paramiko.SSHClient()
+                client.load_system_host_keys()
+                client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+                try:
+                    client.connect(
+                        self.settings.host, port=self.settings.ssh_port,
+                        username=self.settings.username, password=password,
+                        timeout=timeout, banner_timeout=timeout, auth_timeout=timeout,
+                        allow_agent=False, look_for_keys=False,
+                    )
+                    client.get_transport().set_keepalive(15)
+                except (paramiko.SSHException, OSError):
+                    client.close()
+                    raise
+                self._client = client
+            active_tp = self._client.get_transport()
+        return active_tp.open_channel(
             "direct-tcpip", (host, port), ("127.0.0.1", 0), timeout=timeout,
         )
 
     def close(self) -> None:
-        if self._client is not None:
-            self._client.close()
-            self._client = None
+        with self._lock:
+            if self._client is not None:
+                self._client.close()
+                self._client = None
+
+
+class _BridgePoolSlot:
+    def __init__(self, connector: BridgeConnector, max_channels: int):
+        self.connector = connector
+        self.max_channels = max_channels
+        self.in_use = 0
+
+
+class BridgeSessionPool:
+    """Tái sử dụng kết nối Jump Host cho quét đa trạm, giới hạn cứng <= 4 kênh/kết nối SSH."""
+
+    def __init__(
+        self,
+        settings: BridgeSettings,
+        max_channels_per_conn: int = config.MAX_BRIDGE_CHANNELS_PER_CONN,
+        max_conns: int = 3,
+        connector_factory: Optional[Callable[[BridgeSettings], BridgeConnector]] = None,
+    ):
+        self.settings = settings
+        self.max_channels_per_conn = max(1, min(int(max_channels_per_conn), 4))
+        self.max_conns = max(1, int(max_conns))
+        self._connector_factory = connector_factory or (lambda s: BridgeConnector(s))
+        self._cond = threading.Condition()
+        self._slots: List[_BridgePoolSlot] = []
+        self._closed = False
+        self.peak_channels_per_conn = 0
+
+    def __enter__(self) -> "BridgeSessionPool":
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
+
+    @property
+    def connection_count(self) -> int:
+        with self._cond:
+            return len(self._slots)
+
+    def _acquire_slot(self, timeout: int) -> _BridgePoolSlot:
+        with self._cond:
+            while True:
+                if self._closed:
+                    raise SshConnectionError("BridgeSessionPool đã đóng.")
+                available = [s for s in self._slots if s.in_use < s.max_channels]
+                if available:
+                    slot = min(available, key=lambda s: s.in_use)
+                    slot.in_use += 1
+                    if slot.in_use > self.peak_channels_per_conn:
+                        self.peak_channels_per_conn = slot.in_use
+                    return slot
+                if len(self._slots) < self.max_conns:
+                    slot = _BridgePoolSlot(self._connector_factory(self.settings), self.max_channels_per_conn)
+                    slot.in_use = 1
+                    self._slots.append(slot)
+                    if slot.in_use > self.peak_channels_per_conn:
+                        self.peak_channels_per_conn = slot.in_use
+                    return slot
+                self._cond.wait(timeout=max(0.1, float(timeout)))
+
+    def _release_slot(self, slot: _BridgePoolSlot) -> None:
+        with self._cond:
+            if slot.in_use > 0:
+                slot.in_use -= 1
+            self._cond.notify_all()
+
+    def open_socket(
+        self, host: str, port: int, timeout: int
+    ) -> Tuple[Union[paramiko.Channel, WinRMSocket], Callable[[], None]]:
+        slot = self._acquire_slot(timeout)
+        released = threading.Event()
+
+        def _release_once() -> None:
+            if not released.is_set():
+                released.set()
+                self._release_slot(slot)
+
+        try:
+            sock = slot.connector.open_socket(host, port, timeout)
+        except Exception:
+            _release_once()
+            raise
+        return sock, _release_once
+
+    def close(self) -> None:
+        with self._cond:
+            self._closed = True
+            slots = list(self._slots)
+            self._slots.clear()
+            self._cond.notify_all()
+        for slot in slots:
+            try:
+                slot.connector.close()
+            except Exception:
+                pass

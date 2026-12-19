@@ -19,8 +19,10 @@ from module.cli_ui import (
     render_station_ip_map_lines,
     prompt_ip_with_station_map,
     run_remote_interactive_mode as _run_remote_interactive_mode,
+    run_fleet_interactive_mode as _run_fleet_interactive_mode,
     run_interactive_menu_once as _run_interactive_menu_once,
 )
+from module.fleet_scanner import process_fleet_extraction as _process_fleet_extraction
 from module.console_style import Color
 from module.extract_basic import extract_chassis_vpd, extract_fw, extract_vpd
 from module.extract_chassis_2u12 import (
@@ -77,6 +79,39 @@ from module.extract_p61070 import (
     extract_p61070_logs,
     render_p61070_cli_report,
     render_p61070_raw_report,
+)
+from module.extract_p61071 import (
+    P61071_PART_NUMBER,
+    P61071_CLI_REPORT_NAME,
+    P61071_RAW_REPORT_NAME,
+    P61071_UNIT_TYPE,
+    check_is_p61071,
+    detect_p61071_controller,
+    extract_p61071_logs,
+    render_p61071_cli_report,
+    render_p61071_raw_report,
+)
+from module.extract_p61073 import (
+    P61073_PART_NUMBER,
+    P61073_CLI_REPORT_NAME,
+    P61073_RAW_REPORT_NAME,
+    P61073_UNIT_TYPE,
+    check_is_p61073,
+    detect_p61073_controller,
+    extract_p61073_logs,
+    render_p61073_cli_report,
+    render_p61073_raw_report,
+)
+from module.extract_p71558 import (
+    P71558_PART_NUMBER,
+    P71558_CLI_REPORT_NAME,
+    P71558_RAW_REPORT_NAME,
+    P71558_UNIT_TYPE,
+    check_is_p71558,
+    detect_p71558_controller,
+    extract_p71558_logs,
+    render_p71558_cli_report,
+    render_p71558_raw_report,
 )
 from module.extract_s1h41 import (
     S1H41_PART_NUMBER,
@@ -211,7 +246,7 @@ from module.reporting import (
 
 APP_NAME = "JA_MFG_Log_Extractor"
 APP_TITLE = "CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS)"
-APP_VERSION = "1.8.7"
+APP_VERSION = "1.8.8"
 APP_BUILD = "0"
 
 # Enable ANSI escape sequences on Windows console
@@ -295,11 +330,19 @@ def parse_csv_file(csv_path):
 
     return batch_items
 
-def scan_parent_folder_for_logs(parent_folder, default_output_base=None):
+def scan_parent_folder_for_logs(
+    parent_folder,
+    default_output_base=None,
+    stages=None,
+    status_filter=None,
+    all_logs=False,
+    dedup_latest=True,
+):
     """
     Scan parent folder for subdirectories or standalone archives containing raw test logs.
     Returns list of items: (log_path, target_sn, output_base)
-    By default, output_base points to <App_Dir>/reports.
+    By default, output_base points to <App_Dir>/reports and applies smart dedup/filtering
+    per SN (rbod_fin2/jbod_cto + PASS + latest, preserving unknown-metadata local fixtures).
     """
     abs_parent = os.path.abspath(parent_folder.strip(' "\' \t\r\n'))
     if not os.path.exists(to_long_path(abs_parent)):
@@ -368,6 +411,45 @@ def scan_parent_folder_for_logs(parent_folder, default_output_base=None):
             for sn in detected_sns:
                 found_items.append((log_dir, sn, default_base))
 
+    if dedup_latest and not all_logs and found_items:
+        from module import config as m_config
+        from module.log_finder import (
+            normalize_stage_filter,
+            normalize_status_filter,
+            select_best_local_batch_items,
+        )
+
+        cfg_filter = m_config.LOCAL_SETTINGS.get("log_filter", {})
+        explicit_filter = (stages is not None) or (status_filter is not None)
+        eff_stages = normalize_stage_filter(
+            stages if stages is not None else cfg_filter.get("default_stages", ["rbod_fin2", "jbod_cto"])
+        )
+        eff_status = normalize_status_filter(
+            status_filter if status_filter is not None else cfg_filter.get("default_status", "PASS")
+        )
+        eff_fallback = False if explicit_filter else bool(cfg_filter.get("fallback_if_no_match", True))
+
+        selected, skipped = select_best_local_batch_items(
+            found_items,
+            stages=eff_stages,
+            status_filter=eff_status,
+            all_logs=all_logs,
+            fallback_if_no_match=eff_fallback,
+        )
+        if skipped:
+            print(
+                f"{Color.GRAY}ℹ [Batch Filter] Đã chọn {len(selected)} mục tối ưu; "
+                f"bỏ qua {len(skipped)} gói cũ/FAIL/khác công đoạn (dùng --all-logs để xử lý toàn bộ).{Color.RESET}"
+            )
+            for sk in skipped[:5]:
+                print(
+                    f"{Color.GRAY}   └─ Bỏ qua {sk['sn']} │ {sk['stage']} │ {sk['status']} │ "
+                    f"{os.path.basename(str(sk['path']))} ({sk['reason']}){Color.RESET}"
+                )
+            if len(skipped) > 5:
+                print(f"{Color.GRAY}   └─ ... và {len(skipped) - 5} mục khác.{Color.RESET}")
+        return selected
+
     return found_items
 
 
@@ -416,8 +498,11 @@ def run_cycle_time_analysis(batch_items, output_csv_path=None, diagnose=False):
                            ("Chas S1H48" if check_is_s1h48(logical_name, meta.get("part_number", "")) else
                             ("Chas S3T80" if check_is_s3t80(logical_name, meta.get("part_number", "")) else
                              ("IO P61070" if check_is_p61070(logical_name, meta.get("part_number", "")) else
-                              ("IOM 6GHWJ" if check_is_iom_6ghwj(tr_dir, logical_name, meta.get("part_number", "")) else
-                               ("IOM XR0PC" if check_is_iom_xr0pc(tr_dir, logical_name, meta.get("part_number", "")) else "IO")))))))))))))))))
+                              ("IO P61071" if check_is_p61071(logical_name, meta.get("part_number", "")) else
+                               ("IO P61073" if check_is_p61073(logical_name, meta.get("part_number", "")) else
+                                ("IO P71558" if check_is_p71558(logical_name, meta.get("part_number", "")) else
+                                 ("IOM 6GHWJ" if check_is_iom_6ghwj(tr_dir, logical_name, meta.get("part_number", "")) else
+                                  ("IOM XR0PC" if check_is_iom_xr0pc(tr_dir, logical_name, meta.get("part_number", "")) else "IO"))))))))))))))))))))
                 )
                 print(f"\n  {Color.BRIGHT_CYAN}● Log Unit:{Color.RESET} {Color.WHITE}{logical_name}{Color.RESET}")
                 print(f"    ├─ {Color.GRAY}SN / Part Number :{Color.RESET} {Color.BOLD}{sn_disp}{Color.RESET} (PN: {meta['part_number']})")
@@ -478,6 +563,11 @@ def process_remote_extraction(
     custom_csv_path=None,
     list_only=False,
     ssh_service=None,
+    stages=None,
+    status_filter=None,
+    all_logs=False,
+    download_only=False,
+    fallback_if_no_match=None,
 ):
     """Run remote extraction with the CLI's input and summary functions."""
     return _process_remote_extraction(
@@ -502,18 +592,38 @@ def process_remote_extraction(
         custom_csv_path=custom_csv_path,
         list_only=list_only,
         ssh_service=ssh_service,
+        stages=stages,
+        status_filter=status_filter,
+        all_logs=all_logs,
+        download_only=download_only,
+        fallback_if_no_match=fallback_if_no_match,
         read_input=safe_input,
         show_summary=print_batch_summary_table,
     )
 
 
-def run_batch_extraction(batch_items, max_workers=4, export_csv=True, diagnose=False):
+def run_batch_extraction(
+    batch_items,
+    max_workers=4,
+    export_csv=True,
+    diagnose=False,
+    stages=None,
+    status_filter=None,
+    all_logs=False,
+    download_only=False,
+    keep_raw_zip=False,
+):
     """Run the batch workflow through the CLI's remote handler and summary."""
     return _run_batch_extraction(
         batch_items,
         max_workers=max_workers,
         export_csv=export_csv,
         diagnose=diagnose,
+        stages=stages,
+        status_filter=status_filter,
+        all_logs=all_logs,
+        download_only=download_only,
+        keep_raw_zip=keep_raw_zip,
         extract_remote=process_remote_extraction,
         show_summary=print_batch_summary_table,
     )
@@ -522,6 +632,76 @@ def run_batch_extraction(batch_items, max_workers=4, export_csv=True, diagnose=F
 def run_remote_interactive_mode():
     """Run the remote menu with the CLI's extraction adapter."""
     return _run_remote_interactive_mode(extract_remote=process_remote_extraction)
+
+
+def process_fleet_extraction(
+    raw_scope,
+    raw_sn,
+    output_base_raw=None,
+    latest_n=None,
+    max_days=None,
+    remote_path=None,
+    ssh_user=None,
+    ssh_password=None,
+    ssh_port=None,
+    connection_mode=None,
+    bridge_host=None,
+    bridge_user=None,
+    bridge_password=None,
+    bridge_transport=None,
+    keep_raw_zip=False,
+    diagnose=False,
+    interactive=False,
+    export_csv=True,
+    custom_csv_path=None,
+    list_only=False,
+    stages=None,
+    status_filter=None,
+    all_logs=False,
+    download_only=False,
+    scan_timeout=None,
+    max_workers=None,
+    ssh_service_cls=None,
+):
+    """Run multi-station fleet scan & extraction with CLI input/summary adapters."""
+    kwargs = dict(
+        raw_scope=raw_scope,
+        raw_sn=raw_sn,
+        output_base_raw=output_base_raw,
+        latest_n=latest_n,
+        max_days=max_days,
+        remote_path=remote_path,
+        ssh_user=ssh_user,
+        ssh_password=ssh_password,
+        ssh_port=ssh_port,
+        connection_mode=connection_mode,
+        bridge_host=bridge_host,
+        bridge_user=bridge_user,
+        bridge_password=bridge_password,
+        bridge_transport=bridge_transport,
+        keep_raw_zip=keep_raw_zip,
+        diagnose=diagnose,
+        interactive=interactive,
+        export_csv=export_csv,
+        custom_csv_path=custom_csv_path,
+        list_only=list_only,
+        stages=stages,
+        status_filter=status_filter,
+        all_logs=all_logs,
+        download_only=download_only,
+        scan_timeout=scan_timeout,
+        max_workers=max_workers,
+        read_input=safe_input,
+        show_summary=print_batch_summary_table,
+    )
+    if ssh_service_cls is not None:
+        kwargs["ssh_service_cls"] = ssh_service_cls
+    return _process_fleet_extraction(**kwargs)
+
+
+def run_fleet_interactive_mode():
+    """Run the fleet scan menu with the CLI's extraction adapter."""
+    return _run_fleet_interactive_mode(extract_fleet=process_fleet_extraction)
 
 
 def run_interactive_menu_once():
@@ -534,6 +714,7 @@ def run_interactive_menu_once():
         parse_csv_file=parse_csv_file,
         scan_parent_folder_for_logs=scan_parent_folder_for_logs,
         run_cycle_time_analysis=run_cycle_time_analysis,
+        run_fleet=run_fleet_interactive_mode,
     )
 
 
@@ -556,6 +737,12 @@ def main():
     parser.add_argument("--bridge-transport", choices=["auto", "ssh", "winrm"], required=False, default=None, help="Bridge transport protocol: auto, ssh, or winrm.")
     parser.add_argument("--keep-raw-zip", action="store_true", help="Also retain the full raw .zip log archive in <App_Dir>/downloads/<IP>/.")
     parser.add_argument("--list-only", action="store_true", help="Only list matching remote log packages with PASS/FAIL & MES end time without downloading/extracting.")
+    parser.add_argument("--stage", required=False, default=None, help="Filter remote logs by stage(s), comma-separated (default from config.json: rbod_fin2,jbod_cto; use 'all' for any stage).")
+    parser.add_argument("--status", type=str.lower, choices=["pass", "fail", "run", "all"], required=False, default=None, help="Filter remote logs by test result status (default from config.json: pass; --diagnose relaxes default to all).")
+    parser.add_argument("--all-logs", action="store_true", help="Disable default stage/PASS filters and show/fetch all matching logs.")
+    parser.add_argument("--download-only", action="store_true", help="Download matching full remote log archive(s) to <App_Dir>/downloads/<IP>/ (or --output-dir) without extracting reports.")
+    parser.add_argument("--fleet-scan", nargs="?", const="all", default=None, help="Scan multiple stations to auto-locate SN(s) without remembering IP (e.g. --fleet-scan, --fleet-scan line3, --fleet-scan 172-195).")
+    parser.add_argument("--scan-timeout", type=int, required=False, default=None, help="Per-station connect/scan timeout in seconds for --fleet-scan (default: 5).")
     parser.add_argument("--input-dir", required=False, default=None, help="Path to local raw test log directory or archive (.zip/.tar.gz/.tar.xz).")
     parser.add_argument("--target-sn", required=False, default=None, help="Target serial number (e.g. SAFVN..., SGFVN..., FVB..., PM...).")
     parser.add_argument("--output-dir", required=False, default=None, help="Path to output base directory (default: <App_Dir>/reports).")
@@ -610,6 +797,10 @@ def main():
                 export_csv=not args.list_only,
                 custom_csv_path=args.export_summary_csv,
                 list_only=args.list_only,
+                stages=args.stage,
+                status_filter=args.status,
+                all_logs=args.all_logs,
+                download_only=args.download_only,
             )
         except Exception as exc:
             print(f"{Color.RED}✖ Lỗi kết nối/trích xuất từ xa: {exc}{Color.RESET}")
@@ -617,7 +808,54 @@ def main():
 
         if not results or any(r.get("status") != "SUCCESS" for r in results):
             sys.exit(1)
-        if args.verify_sample and results:
+        if args.verify_sample and results and not args.download_only:
+            all_ok, _ = compare_with_golden_sample(results[0]["out_dir"], args.verify_sample)
+            if not all_ok:
+                sys.exit(1)
+        return
+
+    # Multi-station Fleet Scan Mode (no IP needed)
+    if args.fleet_scan:
+        raw_sn = args.sn or args.target_sn
+        if not raw_sn:
+            print(f"{Color.RED}✖ Vui lòng truyền --sn (hoặc --target-sn) khi chạy --fleet-scan.{Color.RESET}")
+            sys.exit(1)
+        try:
+            results = process_fleet_extraction(
+                raw_scope=args.fleet_scan,
+                raw_sn=raw_sn,
+                output_base_raw=args.output_dir,
+                latest_n=args.latest,
+                max_days=args.days,
+                remote_path=args.remote_path,
+                ssh_user=args.ssh_user,
+                ssh_password=args.ssh_password,
+                ssh_port=args.ssh_port,
+                connection_mode=args.connection,
+                bridge_host=args.bridge_host,
+                bridge_user=args.bridge_user,
+                bridge_password=args.bridge_password,
+                bridge_transport=args.bridge_transport,
+                keep_raw_zip=args.keep_raw_zip,
+                diagnose=args.diagnose,
+                interactive=(args.latest is None and not args.list_only and sys.stdin.isatty()),
+                export_csv=not args.list_only,
+                custom_csv_path=args.export_summary_csv,
+                list_only=args.list_only,
+                stages=args.stage,
+                status_filter=args.status,
+                all_logs=args.all_logs,
+                download_only=args.download_only,
+                scan_timeout=args.scan_timeout,
+                max_workers=args.workers,
+            )
+        except Exception as exc:
+            print(f"{Color.RED}✖ Lỗi quét đa trạm: {exc}{Color.RESET}")
+            sys.exit(1)
+
+        if not results or any(r.get("status") != "SUCCESS" for r in results):
+            sys.exit(1)
+        if args.verify_sample and results and not args.download_only:
             all_ok, _ = compare_with_golden_sample(results[0]["out_dir"], args.verify_sample)
             if not all_ok:
                 sys.exit(1)
@@ -629,7 +867,15 @@ def main():
         if not target:
             print(f"{Color.RED}✖ Vui lòng truyền --input-dir hoặc --batch-dir khi dùng --cycle-time.{Color.RESET}")
             sys.exit(1)
-        items = scan_parent_folder_for_logs(target, default_output_base=args.output_dir)
+        ct_all_logs = args.all_logs or (args.stage is None and args.status is None)
+        items = scan_parent_folder_for_logs(
+            target,
+            default_output_base=args.output_dir,
+            stages=args.stage,
+            status_filter=args.status,
+            all_logs=ct_all_logs,
+            dedup_latest=not ct_all_logs,
+        )
         if not items:
             items = [(target, args.target_sn or args.sn or "", args.output_dir or get_default_reports_dir())]
         run_cycle_time_analysis(items, output_csv_path=args.export_summary_csv, diagnose=args.diagnose)
@@ -640,13 +886,30 @@ def main():
         batch_items = parse_csv_file(args.csv_file)
         if args.output_dir:
             batch_items = [(lp, tsn, ob or args.output_dir) for lp, tsn, ob in batch_items]
-        results = run_batch_extraction(batch_items, max_workers=args.workers, export_csv=(not args.export_summary_csv), diagnose=args.diagnose)
+        results = run_batch_extraction(
+            batch_items,
+            max_workers=args.workers,
+            export_csv=(not args.export_summary_csv),
+            diagnose=args.diagnose,
+            stages=args.stage,
+            status_filter=args.status,
+            all_logs=args.all_logs,
+            download_only=args.download_only,
+            keep_raw_zip=args.keep_raw_zip,
+        )
         if args.export_summary_csv:
             export_cycle_time_summary_csv(results, args.export_summary_csv)
         return
 
     if args.batch_dir:
-        batch_items = scan_parent_folder_for_logs(args.batch_dir, default_output_base=args.output_dir)
+        eff_batch_status = "all" if (args.diagnose and args.status is None) else args.status
+        batch_items = scan_parent_folder_for_logs(
+            args.batch_dir,
+            default_output_base=args.output_dir,
+            stages=args.stage,
+            status_filter=eff_batch_status,
+            all_logs=args.all_logs,
+        )
         results = run_batch_extraction(batch_items, max_workers=args.workers, export_csv=(not args.export_summary_csv), diagnose=args.diagnose)
         if args.export_summary_csv:
             export_cycle_time_summary_csv(results, args.export_summary_csv)

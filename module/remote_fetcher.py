@@ -23,20 +23,70 @@ import time
 import uuid
 import zipfile
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
 
 import paramiko
 
 from . import config
-from .bridge import BridgeConnector, BridgeSettings, should_use_bridge
+from .bridge import BridgeConnector, BridgeSessionPool, BridgeSettings, should_use_bridge
 from .exceptions import DownloadError, RemoteCommandError, SshConnectionError
-from .log_finder import RemoteLogEntry, extract_start_epoch_from_name
+from .log_finder import RemoteLogEntry, detect_log_stage, extract_start_epoch_from_name
 from .path_utils import normalize_remote_path, safe_mkdir, to_long_path
 
 logger = logging.getLogger("ja_mfg_extractor.remote_fetcher")
 
 SELECTIVE_SKIP_DIRS = {"serial_logs", "sysinfo", "connection_configs"}
 SELECTIVE_SKIP_SUFFIXES = (".journal.sqlite", "results.html", "results.tap", ".pcap")
+
+SELECTIVE_STAGE_STEP_KEYWORDS = {
+    "rbod_fin2": (
+        "test_mfg_restore_default_setting",
+        "rbod_test_mfg_default",
+        "test_restore_defaults_factory_remove_certs",
+        "restore_default",
+        "test_rbod_rfwd",
+        "test_restore_default_factory_firmware",
+        "check_and_load_fw_test",
+        "vpd_validation",
+        "write_vpd",
+    ),
+    "jbod_cto": (
+        "check_and_load_fw_test",
+        "write_vpd",
+        "vpd_validation",
+        "restore_default",
+    ),
+}
+
+
+def get_selective_step_keywords(entry_name: str, diagnose: bool = False) -> Optional[Tuple[str, ...]]:
+    """Trả về danh sách từ khóa step cần giữ cho công đoạn; None = giữ tất cả step."""
+    if diagnose:
+        return None
+    stage = detect_log_stage(entry_name)
+    return SELECTIVE_STAGE_STEP_KEYWORDS.get(stage)
+
+
+def should_keep_selective_relpath(rel_path: str, step_keywords: Optional[Sequence[str]] = None) -> bool:
+    """Quyết định có giữ lại một file tương đối khi Selective Fast Fetch hay không."""
+    norm = str(rel_path or "").replace("\\", "/").strip("/")
+    if not norm:
+        return False
+    parts = [p for p in norm.split("/") if p]
+    if any(p in SELECTIVE_SKIP_DIRS for p in parts[:-1]):
+        return False
+    if parts[-1].endswith(SELECTIVE_SKIP_SUFFIXES):
+        return False
+    if step_keywords:
+        lower_parts = [p.lower() for p in parts]
+        if "test-results" in lower_parts:
+            tr_idx = lower_parts.index("test-results")
+            # Direct files inside test-results/ are kept; step subdirs are filtered by keyword
+            if tr_idx + 1 < len(lower_parts) - 1:
+                step_dir = lower_parts[tr_idx + 1]
+                if not any(kw in step_dir for kw in step_keywords):
+                    return False
+    return True
 
 
 class TransferProgress:
@@ -112,6 +162,7 @@ class SshLogService:
         enable_precompress: bool = config.ENABLE_REMOTE_PRECOMPRESS,
         bridge_settings: Optional[BridgeSettings] = None,
         show_progress: bool = True,
+        bridge_pool: Optional[BridgeSessionPool] = None,
     ):
         if username is None or password is None:
             p_user, p_pass, auto_fb = build_credentials_chain(username, password)
@@ -129,7 +180,9 @@ class SshLogService:
         self.enable_precompress = enable_precompress
         self._ssh_client: Optional[paramiko.SSHClient] = None
         self.bridge_settings = bridge_settings
+        self.bridge_pool = bridge_pool
         self._bridge: Optional[BridgeConnector] = None
+        self._pool_release: Optional[Callable[[], None]] = None
         self.remote_os: str = "linux"
         self.show_progress = show_progress
         self.used_bridge: bool = False
@@ -153,7 +206,8 @@ class SshLogService:
         connected_client = None
 
         if self.bridge_settings and should_use_bridge(self.host, self.port, self.bridge_settings):
-            self._bridge = BridgeConnector(self.bridge_settings)
+            if self.bridge_pool is None:
+                self._bridge = BridgeConnector(self.bridge_settings)
             self.used_bridge = True
             logger.info(
                 "Kết nối %s qua bridge %s (%s)",
@@ -169,9 +223,13 @@ class SshLogService:
             client = paramiko.SSHClient()
             client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
             target_socket = None
+            attempt_release: Optional[Callable[[], None]] = None
             try:
-                if self._bridge is not None:
-                    target_socket = self._bridge.open_socket(self.host, self.port, self.timeout)
+                if self.used_bridge:
+                    if self.bridge_pool is not None:
+                        target_socket, attempt_release = self.bridge_pool.open_socket(self.host, self.port, self.timeout)
+                    elif self._bridge is not None:
+                        target_socket = self._bridge.open_socket(self.host, self.port, self.timeout)
                 client.connect(
                     hostname=self.host,
                     port=self.port,
@@ -185,6 +243,7 @@ class SshLogService:
                     sock=target_socket,
                 )
                 connected_client = client
+                self._pool_release = attempt_release
                 self.username = user
                 self.password = pwd
                 logger.info("Đã kết nối SSH thành công tới %s@%s:%s", self.username, self.host, self.port)
@@ -194,15 +253,21 @@ class SshLogService:
                 client.close()
                 if target_socket is not None:
                     target_socket.close()
+                if attempt_release is not None:
+                    attempt_release()
                 continue
             except SshConnectionError:
                 client.close()
+                if attempt_release is not None:
+                    attempt_release()
                 self.disconnect()
                 raise
             except (paramiko.SSHException, socket.timeout, socket.error, OSError) as exc:
                 client.close()
                 if target_socket is not None:
                     target_socket.close()
+                if attempt_release is not None:
+                    attempt_release()
                 self.disconnect()
                 raise SshConnectionError(
                     f"Không kết nối được tới {self.host}:{self.port}: {exc}"
@@ -259,6 +324,11 @@ class SshLogService:
         if self._ssh_client is not None:
             self._ssh_client.close()
             self._ssh_client = None
+        if self._pool_release is not None:
+            try:
+                self._pool_release()
+            finally:
+                self._pool_release = None
         if self._bridge is not None:
             self._bridge.close()
             self._bridge = None
@@ -328,6 +398,7 @@ class SshLogService:
         entry: RemoteLogEntry,
         temp_root: Path,
         keep_raw_zip_dir: Optional[Path] = None,
+        diagnose: bool = False,
     ) -> Tuple[Path, Optional[Path]]:
         """Tải log từ máy đích về thư mục tạm để phân tích ngay lập tức.
 
@@ -335,8 +406,8 @@ class SshLogService:
           Tải bản .zip đầy đủ về keep_raw_zip_dir và trả về (saved_path, saved_path).
         - Nếu keep_raw_zip_dir là None (Mặc định - Selective Fast Fetch):
           Chỉ nén và tải các file log nhẹ cần cho trích xuất (debug.log, results.json, *.log,
-          ctp_log_metadata.yaml, job.log, enc_logs/*), bỏ qua serial_logs/sysinfo/sqlite,
-          giải nén vào temp_root / entry.name và trả về (local_dir, None).
+          ctp_log_metadata.yaml, job.log, enc_logs/*), bỏ qua serial_logs/sysinfo/sqlite;
+          khi không bật diagnose, tự lọc thêm step theo công đoạn (rbod_fin2 / jbod_cto).
         """
         safe_mkdir(temp_root)
 
@@ -345,9 +416,13 @@ class SshLogService:
             saved_path = self.download_entry(entry, keep_raw_zip_dir, selective=False)
             return saved_path, saved_path
 
+        step_keywords = get_selective_step_keywords(entry.name, diagnose=diagnose)
+
         # Selective Fast Fetch vào temp_root
         if entry.entry_type == "dir" and self.enable_precompress:
-            selective_zip = self._try_remote_precompress_dir(entry, temp_root, selective=True)
+            selective_zip = self._try_remote_precompress_dir(
+                entry, temp_root, selective=True, step_keywords=step_keywords
+            )
             if selective_zip is not None and selective_zip.is_file():
                 extract_target = temp_root / entry.name
                 try:
@@ -378,8 +453,8 @@ class SshLogService:
                     logger.debug("Giải nén selective zip thất bại (%s), dùng trực tiếp file zip", exc)
                     return selective_zip, None
 
-        # Fallback: tải qua SFTP (có lọc bỏ các thư mục nặng khi selective=True)
-        local_path = self.download_entry(entry, temp_root, selective=True)
+        # Fallback: tải qua SFTP (có lọc bỏ các thư mục nặng & step không cần khi selective=True)
+        local_path = self.download_entry(entry, temp_root, selective=True, step_keywords=step_keywords)
         return local_path, None
 
     def download_entry(
@@ -387,13 +462,14 @@ class SshLogService:
         entry: RemoteLogEntry,
         local_parent_dir: Path,
         selective: bool = False,
+        step_keywords: Optional[Sequence[str]] = None,
     ) -> Path:
         """Tải một thư mục hoặc file rời về local_parent_dir."""
         safe_mkdir(local_parent_dir)
 
         if entry.entry_type == "dir" and self.enable_precompress:
             precompressed_zip = self._try_remote_precompress_dir(
-                entry, local_parent_dir, selective=selective
+                entry, local_parent_dir, selective=selective, step_keywords=step_keywords
             )
             if precompressed_zip is not None:
                 return precompressed_zip
@@ -404,7 +480,11 @@ class SshLogService:
             try:
                 if entry.entry_type == "dir":
                     self._download_dir_recursive(
-                        sftp, entry.remote_path, local_target, selective=selective
+                        sftp,
+                        entry.remote_path,
+                        local_target,
+                        selective=selective,
+                        step_keywords=step_keywords,
                     )
                 else:
                     progress = TransferProgress(entry.name) if self.show_progress else None
@@ -430,11 +510,13 @@ class SshLogService:
         entry: RemoteLogEntry,
         local_parent_dir: Path,
         selective: bool = False,
+        step_keywords: Optional[Sequence[str]] = None,
     ) -> Optional[Path]:
         """Nén thư mục trực tiếp trên máy đích trước khi tải qua SFTP.
 
         Khi selective=True, loại bỏ các thư mục/file nặng không cần cho phân tích
-        (serial_logs, sysinfo, connection_configs, *.journal.sqlite, results.html, results.tap).
+        (serial_logs, sysinfo, connection_configs, *.journal.sqlite, results.html, results.tap)
+        và lọc thêm step theo step_keywords nếu có (an toàn: fallback giữ toàn bộ step nếu không khớp).
         """
         clean_name = re.sub(r"[^a-zA-Z0-9_\-\.]", "_", entry.name)
         rand_tag = uuid.uuid4().hex[:8]
@@ -451,27 +533,44 @@ class SshLogService:
             q_zip = shlex.quote(remote_temp_zip)
             q_base = shlex.quote(base_dir)
             if selective:
+                kw_repr = repr(tuple(k.lower() for k in step_keywords)) if step_keywords else "()"
                 py_selective = (
                     "import os,sys,zipfile; "
                     "zf=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); "
                     "base=sys.argv[2]; "
                     "skip={'serial_logs','sysinfo','connection_configs'}; "
                     "suf=('.journal.sqlite','results.html','results.tap','.pcap'); "
-                    "[zf.write(os.path.join(r,f)) for r,dirs,files in os.walk(base) "
-                    "if not dirs.__setitem__(slice(None),[d for d in dirs if d not in skip]) "
-                    "for f in files if not f.endswith(suf)]; "
+                    f"kws={kw_repr}; "
+                    "for r,dirs,files in os.walk(base):\n"
+                    "  dirs[:]=[d for d in dirs if d not in skip]\n"
+                    "  if kws and os.path.basename(r).lower()=='test-results':\n"
+                    "    matched=[d for d in dirs if any(k in d.lower() for k in kws)]\n"
+                    "    if matched: dirs[:]=matched\n"
+                    "  for f in files:\n"
+                    "    if not f.endswith(suf): zf.write(os.path.join(r,f))\n"
                     "zf.close()"
                 )
                 q_py = shlex.quote(py_selective)
-                compress_cmd = (
-                    f"(cd {q_parent} && ("
-                    f"zip -rq {q_zip} {q_base} "
-                    f"-x '*/serial_logs/*' '*/sysinfo/*' '*/connection_configs/*' "
-                    f"'*/*.journal.sqlite' '*/results.html' '*/results.tap' '*.pcap' 2>/dev/null || "
-                    f"python3 -c {q_py} {q_zip} {q_base} 2>/dev/null || "
-                    f"python -c {q_py} {q_zip} {q_base}"
-                    f"))"
-                )
+                if step_keywords:
+                    compress_cmd = (
+                        f"(cd {q_parent} && ("
+                        f"python3 -c {q_py} {q_zip} {q_base} 2>/dev/null || "
+                        f"python -c {q_py} {q_zip} {q_base} 2>/dev/null || "
+                        f"zip -rq {q_zip} {q_base} "
+                        f"-x '*/serial_logs/*' '*/sysinfo/*' '*/connection_configs/*' "
+                        f"'*/*.journal.sqlite' '*/results.html' '*/results.tap' '*.pcap'"
+                        f"))"
+                    )
+                else:
+                    compress_cmd = (
+                        f"(cd {q_parent} && ("
+                        f"zip -rq {q_zip} {q_base} "
+                        f"-x '*/serial_logs/*' '*/sysinfo/*' '*/connection_configs/*' "
+                        f"'*/*.journal.sqlite' '*/results.html' '*/results.tap' '*.pcap' 2>/dev/null || "
+                        f"python3 -c {q_py} {q_zip} {q_base} 2>/dev/null || "
+                        f"python -c {q_py} {q_zip} {q_base}"
+                        f"))"
+                    )
             else:
                 compress_cmd = (
                     f"(cd {q_parent} && ("
@@ -483,9 +582,41 @@ class SshLogService:
             cleanup_cmd = f"rm -f {q_zip}"
         else:
             import base64
-            win_path = norm_remote_path.replace("/", "\\")
+            win_path = norm_remote_path.replace("/", "\\").replace("'", "''")
             remote_temp_zip = f"$env:TEMP\\ja_mfg_{clean_name}_{rand_tag}.zip"
             if selective:
+                step_filter_ps = ""
+                if step_keywords:
+                    kw_pattern = "|".join(re.escape(k.lower()) for k in step_keywords)
+                    step_filter_ps = (
+                        f"$matchedTr = @{{}}; "
+                        f"Get-ChildItem -LiteralPath ('\\\\?\\' + $base) -Recurse -Directory -Force -ErrorAction SilentlyContinue | "
+                        f"Where-Object {{ $_.Name -ieq 'test-results' }} | ForEach-Object {{ "
+                        f"  $hasAny = @(Get-ChildItem -LiteralPath $_.FullName -Directory -Force -ErrorAction SilentlyContinue | "
+                        f"    Where-Object {{ $_.Name -imatch '{kw_pattern}' }}).Count -gt 0; "
+                        f"  $cleanTr = ($_.FullName -replace '^\\\\\\\\\\?\\\\','').ToLowerInvariant(); "
+                        f"  $matchedTr[$cleanTr] = $hasAny "
+                        f"}}; "
+                    )
+                    step_where_ps = (
+                        f"-and ($( "
+                        f"  $cf = ($_.FullName -replace '^\\\\\\\\\\?\\\\','').ToLowerInvariant(); "
+                        f"  $keepStep = $true; "
+                        f"  foreach ($trk in $matchedTr.Keys) {{ "
+                        f"    if ($matchedTr[$trk] -and $cf.StartsWith($trk + '\\')) {{ "
+                        f"      $rest = $cf.Substring($trk.Length + 1); "
+                        f"      $idxSlash = $rest.IndexOf('\\'); "
+                        f"      if ($idxSlash -gt 0) {{ "
+                        f"        $sd = $rest.Substring(0, $idxSlash); "
+                        f"        if ($sd -notmatch '{kw_pattern}') {{ $keepStep = $false }} "
+                        f"      }} "
+                        f"    }} "
+                        f"  }}; "
+                        f"  $keepStep "
+                        f")) "
+                    )
+                else:
+                    step_where_ps = ""
                 ps_script = (
                     f"$ErrorActionPreference='Stop'; "
                     f"Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem; "
@@ -493,11 +624,13 @@ class SshLogService:
                     f"if (Test-Path -LiteralPath $z) {{ Remove-Item -LiteralPath $z -Force }}; "
                     f"$base = [System.IO.Path]::GetFullPath('{win_path}'); "
                     f"$parent = [System.IO.Path]::GetDirectoryName($base); "
+                    f"{step_filter_ps}"
                     f"$arch = [System.IO.Compression.ZipFile]::Open($z, 'Create'); "
                     f"try {{ "
                     f"Get-ChildItem -LiteralPath ('\\\\?\\' + $base) -Recurse -File -Force | Where-Object {{ "
                     f"$_.FullName -notmatch '\\\\(serial_logs|sysinfo|connection_configs)\\\\' -and "
                     f"$_.Name -notmatch '(\\.journal\\.sqlite|results\\.html|results\\.tap|\\.pcap)$' "
+                    f"{step_where_ps}"
                     f"}} | ForEach-Object {{ "
                     f"$cleanFull = $_.FullName -replace '^\\\\\\\\\\?\\\\',''; "
                     f"$rel = $cleanFull.Substring($parent.Length).TrimStart('\\').Replace('\\','/'); "
@@ -582,11 +715,20 @@ class SshLogService:
         remote_dir: str,
         local_dir: Path,
         selective: bool = False,
+        step_keywords: Optional[Sequence[str]] = None,
     ) -> None:
         safe_mkdir(local_dir)
         norm_remote_dir = normalize_remote_path(remote_dir)
+        items = sftp.listdir_attr(norm_remote_dir)
+        is_test_results_dir = posixpath.basename(norm_remote_dir.rstrip("/")).lower() == "test-results"
+        active_step_filter = False
+        if selective and step_keywords and is_test_results_dir:
+            active_step_filter = any(
+                stat.S_ISDIR(it.st_mode) and any(kw in it.filename.lower() for kw in step_keywords)
+                for it in items
+            )
 
-        for item in sftp.listdir_attr(norm_remote_dir):
+        for item in items:
             fname = item.filename
             remote_item_path = f"{norm_remote_dir.rstrip('/')}/{fname}"
             local_item_path = local_dir / fname
@@ -596,7 +738,15 @@ class SshLogService:
             if stat.S_ISDIR(item.st_mode):
                 if selective and fname in SELECTIVE_SKIP_DIRS:
                     continue
-                self._download_dir_recursive(sftp, remote_item_path, local_item_path, selective=selective)
+                if active_step_filter and not any(kw in fname.lower() for kw in step_keywords):
+                    continue
+                self._download_dir_recursive(
+                    sftp,
+                    remote_item_path,
+                    local_item_path,
+                    selective=selective,
+                    step_keywords=step_keywords,
+                )
             elif stat.S_ISREG(item.st_mode):
                 if selective and fname.endswith(SELECTIVE_SKIP_SUFFIXES):
                     continue
@@ -632,6 +782,31 @@ class SshLogService:
             '  tp="f"; '
             '  end_m=$(stat -c "%Y" "$p" 2>/dev/null); '
             '  res="-"; '
+            '  case "$name" in '
+            '    *.zip|*.ZIP) '
+            '      stem="${name%.*}"; '
+            '      if command -v unzip >/dev/null 2>&1; then '
+            '        meta_txt=$(unzip -p "$p" "*/ctp_log_metadata.yaml" "ctp_log_metadata.yaml" 2>/dev/null); '
+            '        if [ -n "$meta_txt" ]; then '
+            '          if printf "%s" "$meta_txt" | grep -Eq "FAIL_CODE:|TEST_STATUS:[[:space:]]*(ERROR|STOPPED|FAIL)"; then res="FAIL"; '
+            '          elif printf "%s" "$meta_txt" | grep -Eq "TEST_STATUS:[[:space:]]*COMPLETED"; then res="PASS"; '
+            '          elif printf "%s" "$meta_txt" | grep -Eq "TEST_STATUS:[[:space:]]*RUNNING"; then res="RUN"; fi; '
+            '        fi; '
+            '        if [ "$res" = "-" ] || [ "$res" = "RUN" ]; then '
+            '          tail_txt=$(unzip -p "$p" "$stem/$stem.log" "$stem.log" 2>/dev/null | tail -c 262144); '
+            '          if [ -n "$tail_txt" ]; then '
+            '            if printf "%s" "$tail_txt" | grep -Eq "Failure routine duration:|Script .* failed|FAIL_CODE|updated test FAIL"; then res="FAIL"; '
+            '            elif printf "%s" "$tail_txt" | grep -Eq "Script .* passed|updated test PASS successfully|FIS .PUT. PASS"; then res="PASS"; fi; '
+            '          fi; '
+            '        fi; '
+            '      else '
+            '        py_bin=$(command -v python3 2>/dev/null || command -v python 2>/dev/null); '
+            '        if [ -n "$py_bin" ]; then '
+            '          res=$("$py_bin" -c "import re,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); ns=z.namelist(); r=\'-\'; m=next((n for n in ns if n==\'ctp_log_metadata.yaml\' or n.endswith(\'/ctp_log_metadata.yaml\')),None); t=z.read(m).decode(\'utf-8\',\'ignore\') if m else \'\'; r=(\'FAIL\' if re.search(r\'FAIL_CODE:|TEST_STATUS:\\s*(ERROR|STOPPED|FAIL)\',t) else (\'PASS\' if re.search(r\'TEST_STATUS:\\s*COMPLETED\',t) else (\'RUN\' if re.search(r\'TEST_STATUS:\\s*RUNNING\',t) else \'-\'))); st=sys.argv[2]; l=next((n for n in ns if n in (st+\'/\'+st+\'.log\',st+\'.log\')),None); f=(z.open(l) if (r in (\'-\',\'RUN\') and l) else None); b=b\'\'; exec(\'while True:\\n c=f.read(65536)\\n if not c: break\\n b=(b+c)[-262144:]\') if f else None; f.close() if f else None; lt=b.decode(\'utf-8\',\'ignore\'); r=(\'FAIL\' if (r in (\'-\',\'RUN\') and re.search(r\'Failure routine duration:|Script .* failed|FAIL_CODE|updated test FAIL\',lt)) else (\'PASS\' if (r in (\'-\',\'RUN\') and re.search(r\'Script .* passed|updated test PASS successfully|FIS .PUT. PASS\',lt)) else r)); print(r)" "$p" "$stem" 2>/dev/null || echo "-"); '
+            '        fi; '
+            '      fi; '
+            '      ;; '
+            '  esac; '
             'fi; '
             'printf "%s\\t%s\\t%s\\t%s\\t%s\\n" "$name" "${end_m:-0}" "$tp" "$res" "$p"; '
             'done'
@@ -652,6 +827,7 @@ class SshLogService:
         win_base = remote_base_path.replace("/", "\\").replace("'", "''")
         safe_sn = serial_number.replace("'", "''")
         ps_cmd = (
+            f"Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue; "
             f"Get-ChildItem -LiteralPath '{win_base}' -Depth 1 -Force -ErrorAction SilentlyContinue | "
             f"Where-Object {{ $_.Name -like '*{safe_sn}*' }} | "
             f"ForEach-Object {{ "
@@ -677,6 +853,36 @@ class SshLogService:
             f"    if ($lt -match 'Failure routine duration:|Script .* failed|FAIL_CODE') {{ $res = 'FAIL' }} "
             f"    elseif ($lt -match 'Script .* passed|updated test PASS successfully|FIS ''PUT'' PASS') {{ $res = 'PASS' }} "
             f"  }} "
+            f"}} elseif ($_.Extension -ieq '.zip') {{ "
+            f"  $zf = $null; "
+            f"  try {{ "
+            f"    $zf = [System.IO.Compression.ZipFile]::OpenRead($_.FullName); "
+            f"    $me = $zf.Entries | Where-Object {{ $_.FullName -match '(^|[\\\\/])ctp_log_metadata\\.yaml$' }} | Select-Object -First 1; "
+            f"    if ($me) {{ "
+            f"      $sr = New-Object System.IO.StreamReader($me.Open()); "
+            f"      try {{ $mc = $sr.ReadToEnd() }} finally {{ $sr.Dispose() }}; "
+            f"      if ($mc -match 'FAIL_CODE:|TEST_STATUS:\\s*(ERROR|STOPPED|FAIL)') {{ $res = 'FAIL' }} "
+            f"      elseif ($mc -match 'TEST_STATUS:\\s*COMPLETED') {{ $res = 'PASS' }} "
+            f"      elseif ($mc -match 'TEST_STATUS:\\s*RUNNING') {{ $res = 'RUN' }} "
+            f"    }}; "
+            f"    if ($res -eq '-' -or $res -eq 'RUN') {{ "
+            f"      $stem = [System.IO.Path]::GetFileNameWithoutExtension($_.Name); "
+            f"      $escStem = [regex]::Escape($stem); "
+            f"      $le = $zf.Entries | Where-Object {{ $_.FullName -match ('(^|[\\\\/])' + $escStem + '\\.log$') }} | Select-Object -First 1; "
+            f"      if ($le) {{ "
+            f"        $sr2 = New-Object System.IO.StreamReader($le.Open()); "
+            f"        try {{ "
+            f"          $buf = New-Object char[] 65536; $prev = ''; $curr = ''; "
+            f"          while (($n = $sr2.Read($buf, 0, $buf.Length)) -gt 0) {{ "
+            f"            $prev = $curr; $curr = -join $buf[0..($n - 1)]; "
+            f"          }}; "
+            f"          $lt = $prev + $curr; "
+            f"        }} finally {{ $sr2.Dispose() }}; "
+            f"        if ($lt -match 'Failure routine duration:|Script .* failed|FAIL_CODE|updated test FAIL') {{ $res = 'FAIL' }} "
+            f"        elseif ($lt -match 'Script .* passed|updated test PASS successfully|FIS .PUT. PASS') {{ $res = 'PASS' }} "
+            f"      }} "
+            f"    }} "
+            f"  }} catch {{ }} finally {{ if ($zf) {{ $zf.Dispose() }} }} "
             f"}}; "
             f"$t = ([DateTimeOffset]$endT).ToUnixTimeSeconds(); "
             f"$k = if ($_.PSIsContainer) {{ 'd' }} else {{ 'f' }}; "

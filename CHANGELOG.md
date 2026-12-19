@@ -7,6 +7,28 @@ và tuân thủ chuẩn [Semantic Versioning](https://semver.org/lang/vi/).
 
 ---
 
+## [v1.8.8] - 2026-12-19
+
+### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)
+- **Hoàn thiện 4 Dòng Controller / IOM HPE MSA 2070 (Chuẩn 7 Lệnh FAIR Rev J)**:
+  - Nâng cấp [module/extract_p61070.py](module/extract_p61070.py) (`P61070-001` 16G FC) từ 5 lệnh lên đủ 7 lệnh FAIR giữ cả Controller A & B, Midplane, PSU, Slots, Ports 16G và `show certificates` A & B.
+  - Bổ sung [module/extract_p61071.py](module/extract_p61071.py) (`P61071-001` 10/25GbE iSCSI kèm khối `Port Details` 11 trường), [module/extract_p61073.py](module/extract_p61073.py) (`P61073-001` 12Gb SAS kèm Lanes) và [module/extract_p71558.py](module/extract_p71558.py) (`P71558-001` 32G FC). Tất cả đều xác thực chéo SN theo `RAID_IOM`.
+- **Lọc Log Thông minh, Đọc Trạng thái Trong `.zip` & Tải Gói Gốc (Gói A + Gói B)**:
+  - Bổ sung cấu hình `log_filter` ([module/config.py](module/config.py), [module/local_config.py](module/local_config.py), [config_sample.json](config_sample.json)) và bộ lọc trong [module/log_finder.py](module/log_finder.py), [module/remote_fetcher.py](module/remote_fetcher.py): mặc định ưu tiên `rbod_fin2`/`jbod_cto` và `PASS` mới nhất, tự động đọc `PASS`/`FAIL`/`RUN` bên trong `.zip` từ xa (Linux & Windows), cột `Công đoạn`, phím `S` hiện gói ẩn, cờ `--stage`, `--status`, `--all-logs`, `--download-only`.
+  - Tối ưu Selective Fast Fetch theo công đoạn và khử trùng `--batch-dir` theo SN trong [extract_mfg_logs.py](extract_mfg_logs.py) và [module/extraction_workflows.py](module/extraction_workflows.py).
+- **Quét Đa Trạm Tự Động (`--fleet-scan` / Menu `[8]`) & `BridgeSessionPool` (Gói C)**:
+  - Thêm [module/fleet_scanner.py](module/fleet_scanner.py) và `BridgeSessionPool` trong [module/bridge.py](module/bridge.py) cho phép quét tìm SN đồng thời qua nhiều trạm (Line 1–3, theo Line hoặc dải IP) kèm tự động quét bù lỗi kênh thoáng qua.
+
+### 🧪 Kiểm thử Tự động & Chất lượng (Testing & Quality)
+- **Mở rộng Bộ Kiểm Thử (145 Unit Tests Pass)**:
+  - Bổ sung 35 tests mới: [tests/test_p71558_reports.py](tests/test_p71558_reports.py) (5), [tests/test_p61071_reports.py](tests/test_p61071_reports.py) (5), [tests/test_p61073_reports.py](tests/test_p61073_reports.py) (5), [tests/test_remote_log_filter.py](tests/test_remote_log_filter.py) (10), [tests/test_package_b_features.py](tests/test_package_b_features.py) (5), [tests/test_fleet_scanner.py](tests/test_fleet_scanner.py) (6), và cập nhật [tests/test_p61070_reports.py](tests/test_p61070_reports.py).
+  - Toàn bộ 145 unit tests đều vượt qua 100%.
+
+### 📦 Phát hành
+- Đồng bộ phiên bản `v1.8.8` trên toàn bộ mã nguồn, launcher, tài liệu hướng dẫn và bản đóng gói phát hành `dist/`.
+
+---
+
 ## [v1.8.7] - 2026-12-18
 
 ### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)

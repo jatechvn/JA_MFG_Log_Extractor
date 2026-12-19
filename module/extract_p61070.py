@@ -15,17 +15,13 @@ P61070_RAW_REPORT_NAME = "FW_RAW.md"
 P61070_MFG_COMMANDS = (
     "show firmware-bundles",
     "show system",
+    "show license",
     "show frus detail",
+    "show frus secrets",
     "show configuration",
 )
 
-P61070_ALL_COMMANDS = (
-    "show firmware-bundles",
-    "show system",
-    "show frus detail",
-    "show configuration",
-    "show certificates",
-)
+P61070_ALL_COMMANDS = P61070_MFG_COMMANDS + ("show certificates",)
 
 P61070_VERSION_FIELDS = (
     ("Storage Controller CPU Type:", "sc-cpu-type"),
@@ -155,6 +151,8 @@ def find_p61070_certificates_log(test_results_dir):
 
 def _extract_command_from_mfg_text(text, cmd):
     """Parse one command block from Step 62 text (dict line first, XML response fallback)."""
+    from .extract_s1h41 import _parse_last_xml_command_safe
+
     dict_pattern = (
         r"(?:rbod_test_mfg_default\.py\|\d+\||L\d+\s+DEBUG\|\s*)"
         + re.escape(cmd)
@@ -169,23 +167,17 @@ def _extract_command_from_mfg_text(text, cmd):
         if _has_valid_status(parsed):
             return parsed
 
-    xml_pattern = (
-        r'<RESPONSE\b[^>]*\bREQUEST="' + re.escape(cmd) + r'"[^>]*>.*?</RESPONSE>'
-    )
-    xml_matches = re.findall(xml_pattern, text, re.DOTALL)
-    for raw_xml in reversed(xml_matches):
-        try:
-            parsed = _parse_xml_response(raw_xml)
-        except ET.ParseError:
-            continue
-        if _has_valid_status(parsed):
+    xml_requests = ("show frus secrets", "show fru secrets") if cmd == "show frus secrets" else (cmd,)
+    for req_name in xml_requests:
+        parsed = _parse_last_xml_command_safe(text, req_name, list_key=None)
+        if parsed is not None:
             return parsed
 
     raise ValueError(f"P61070-001: missing or incomplete '{cmd}' block with status")
 
 
 def parse_p61070_mfg_default_commands(log_path):
-    """Parse all 4 required MSA commands from the mfg_restore_default_setting debug.log."""
+    """Parse all 6 required MSA commands from the mfg_restore_default_setting debug.log."""
     with open(to_long_path(log_path), "r", encoding="utf-8", errors="replace") as f:
         text = f.read()
     parsed = {}
@@ -196,21 +188,13 @@ def parse_p61070_mfg_default_commands(log_path):
 
 def parse_p61070_certificates(log_path):
     """Parse the LAST valid post-reset <RESPONSE REQUEST='show certificates'> XML block."""
+    from .extract_s1h41 import _parse_last_xml_command_safe
+
     with open(to_long_path(log_path), "r", encoding="utf-8", errors="replace") as f:
         text = f.read()
-    xml_matches = re.findall(
-        r'<RESPONSE\b[^>]*\bREQUEST="show certificates"[^>]*>.*?</RESPONSE>',
-        text,
-        re.DOTALL,
-    )
-    for raw_xml in reversed(xml_matches):
-        try:
-            parsed = _parse_xml_response(raw_xml)
-        except ET.ParseError:
-            continue
-        certs = parsed.get("certificates")
-        if isinstance(certs, list) and certs and _has_valid_status(parsed):
-            return parsed
+    parsed = _parse_last_xml_command_safe(text, "show certificates", "certificates")
+    if parsed is not None:
+        return parsed
     raise ValueError("P61070-001: missing valid 'show certificates' XML response with status")
 
 
@@ -262,165 +246,156 @@ def detect_p61070_controller(config_data, frus_data, target_sn):
     return controller_role, ctrl_letter
 
 
-def _filter_by_controller(items, key, ctrl_up):
-    """Filter a list of dicts where item[key] matches ctrl_up (case-insensitive)."""
-    return [
-        copy.deepcopy(item)
-        for item in (items or [])
-        if isinstance(item, dict) and str(item.get(key, "")).strip().upper() == ctrl_up
-    ]
-
-
-def _sanitize_system_list(sys_list, sibling_letter):
-    """Copy system objects while stripping sibling controller serial/status from redundancy."""
-    sibling_prefix = f"controller-{sibling_letter.lower()}-"
-    cleaned = copy.deepcopy(sys_list)
-    for sys_item in cleaned:
-        reds = sys_item.get("redundancy")
-        if isinstance(reds, list):
-            sys_item["redundancy"] = [
-                {k: v for k, v in r.items() if not k.lower().startswith(sibling_prefix)}
-                for r in reds
-                if isinstance(r, dict)
-            ]
-    return cleaned
-
-
-def filter_p61070_data(raw_commands, target_sn, ctrl_letter):
-    """Filter all 5 commands to target SN/controller and validate required sections before writing."""
-    sn_up = target_sn.strip().upper()
-    ctrl_up = ctrl_letter.strip().upper()
-    sibling_up = "B" if ctrl_up == "A" else "A"
+def prepare_p61070_data(raw_commands, target_sn):
+    """Validate and canonically order all 7 MSA commands for controller P61070-001."""
+    from .extract_s1h41 import _order_by_controller, _require_controllers_a_and_b
 
     for cmd in P61070_ALL_COMMANDS:
         if cmd not in raw_commands or not _has_valid_status(raw_commands[cmd]):
             raise ValueError(f"P61070-001: missing required command or status for '{cmd}'")
 
-    # 1. show firmware-bundles
-    fw_cmd = raw_commands["show firmware-bundles"]
-    fw_bundles = copy.deepcopy(fw_cmd.get("firmware-bundles", []))
-    if not fw_bundles:
-        raise ValueError("P61070-001: empty firmware-bundles in 'show firmware-bundles'")
+    cfg_raw = raw_commands.get("show configuration", {})
+    frus_raw = raw_commands.get("show frus detail", {})
+    sys_raw = raw_commands.get("show system", {})
 
-    # 2. show system
-    sys_cmd = raw_commands["show system"]
-    sys_list = _sanitize_system_list(sys_cmd.get("system", []), sibling_up)
-    if not sys_list:
-        raise ValueError("P61070-001: empty system list in 'show system'")
+    controller_role, ctrl_letter = detect_p61070_controller(cfg_raw, frus_raw, target_sn)
+    sn_up = (target_sn or "").strip().upper()
 
-    # 3. show frus detail
-    frus_cmd = raw_commands["show frus detail"]
-    target_frus = [
-        copy.deepcopy(f)
-        for f in frus_cmd.get("enclosure-fru", [])
-        if str(f.get("name", "")).strip().upper() == "RAID_IOM"
+    cfg_frus = [
+        f for f in cfg_raw.get("enclosure-fru", [])
+        if isinstance(f, dict)
+        and str(f.get("name", "")).strip().upper() == "RAID_IOM"
         and str(f.get("serial-number", "")).strip().upper() == sn_up
     ]
-    if len(target_frus) != 1:
-        raise ValueError(f"P61070-001: missing RAID_IOM FRU for SN '{sn_up}' in 'show frus detail'")
+    if len(cfg_frus) != 1:
+        raise ValueError(
+            f"P61070-001: expected exactly 1 RAID_IOM FRU for SN '{sn_up}' in 'show configuration', found {len(cfg_frus)}"
+        )
 
-    # 4. show configuration
-    cfg_cmd = raw_commands["show configuration"]
-    cfg_sys = _sanitize_system_list(cfg_cmd.get("system", []), sibling_up)
-    if not cfg_sys:
+    expected_loc = _EXPECTED_FRU_LOCATIONS[ctrl_letter]
+    cfg_loc = str(cfg_frus[0].get("fru-location", "")).strip().upper()
+    if cfg_loc in _EXPECTED_FRU_LOCATIONS.values() and cfg_loc != expected_loc:
+        raise ValueError(
+            f"P61070-001: controller '{ctrl_letter}' contradicts 'show configuration' FRU location '{cfg_loc}' for SN '{sn_up}'"
+        )
+
+    red_key = f"controller-{ctrl_letter.lower()}-serial-number"
+    for sys_item in sys_raw.get("system", []):
+        if not isinstance(sys_item, dict):
+            continue
+        reds = sys_item.get("redundancy")
+        if not isinstance(reds, list):
+            continue
+        for red in reds:
+            if not isinstance(red, dict):
+                continue
+            red_sn = str(red.get(red_key, "")).strip().upper()
+            if red_sn and red_sn != sn_up:
+                raise ValueError(
+                    f"P61070-001: 'show system' redundancy {red_key} '{red_sn}' contradicts SN '{sn_up}'"
+                )
+
+    fw_cmd = copy.deepcopy(raw_commands["show firmware-bundles"])
+    if not fw_cmd.get("firmware-bundles"):
+        raise ValueError("P61070-001: empty firmware-bundles in 'show firmware-bundles'")
+
+    sys_cmd = copy.deepcopy(raw_commands["show system"])
+    if not sys_cmd.get("system"):
+        raise ValueError("P61070-001: empty system list in 'show system'")
+
+    lic_cmd = copy.deepcopy(raw_commands["show license"])
+    if not lic_cmd.get("license"):
+        raise ValueError("P61070-001: empty license list in 'show license'")
+
+    frus_cmd = copy.deepcopy(raw_commands["show frus detail"])
+    if not frus_cmd.get("enclosure-sku") or not frus_cmd.get("enclosure-fru"):
+        raise ValueError("P61070-001: missing enclosure-sku or enclosure-fru in 'show frus detail'")
+
+    secrets_cmd = copy.deepcopy(raw_commands["show frus secrets"])
+    if not secrets_cmd.get("enclosure-fru-secrets"):
+        raise ValueError("P61070-001: empty enclosure-fru-secrets in 'show frus secrets'")
+
+    cfg_cmd = copy.deepcopy(raw_commands["show configuration"])
+    if not cfg_cmd.get("system"):
         raise ValueError("P61070-001: empty system list in 'show configuration'")
 
-    target_ctrls = [
-        copy.deepcopy(c)
-        for c in cfg_cmd.get("controllers", [])
-        if str(c.get("controller-id", "")).strip().upper() == ctrl_up
-        and str(c.get("serial-number", "")).strip().upper() == sn_up
-    ]
-    if len(target_ctrls) != 1:
-        raise ValueError(f"P61070-001: missing controller {ctrl_up} ({sn_up}) in 'show configuration'")
+    try:
+        ordered_ctrls = _require_controllers_a_and_b(cfg_cmd.get("controllers", []))
+    except ValueError as exc:
+        msg = str(exc)
+        if msg.startswith("S1H41-62001:"):
+            msg = f"{P61070_PART_NUMBER}:" + msg[len("S1H41-62001:"):]
+        raise ValueError(msg) from exc
 
-    target_dns = _filter_by_controller(cfg_cmd.get("dns-parameters", []), "controller", ctrl_up)
-    target_mgmt = _filter_by_controller(cfg_cmd.get("mgmt-hostnames", []), "controller", ctrl_up)
+    cfg_cmd["controllers"] = ordered_ctrls
+    cfg_cmd["dns-parameters"] = _order_by_controller(cfg_cmd.get("dns-parameters", []), "controller")
+    cfg_cmd["mgmt-hostnames"] = _order_by_controller(cfg_cmd.get("mgmt-hostnames", []), "controller")
 
     ver_by_obj = {
         str(v.get("object-name", "")).strip().lower(): copy.deepcopy(v)
         for v in cfg_cmd.get("versions", [])
         if isinstance(v, dict)
     }
-    target_ver_key = f"controller-{ctrl_up.lower()}-versions"
-    if target_ver_key not in ver_by_obj:
-        raise ValueError(f"P61070-001: missing '{target_ver_key}' in 'show configuration'")
-    ordered_versions = [
-        ver_by_obj[key]
-        for key in ("controller-a-versions", "controller-b-versions")
-        if key in ver_by_obj
-    ]
+    if "controller-a-versions" not in ver_by_obj or "controller-b-versions" not in ver_by_obj:
+        raise ValueError("P61070-001: missing controller-a-versions or controller-b-versions in 'show configuration'")
+    cfg_cmd["versions"] = [ver_by_obj["controller-a-versions"], ver_by_obj["controller-b-versions"]]
 
-    filtered_fru_versions = []
-    target_expanders = []
-    for fv in cfg_cmd.get("fru-versions", []):
+    fru_versions = cfg_cmd.get("fru-versions", [])
+    if not fru_versions:
+        raise ValueError("P61070-001: missing fru-versions in 'show configuration'")
+    has_midplane = False
+    exp_ctrls = set()
+    has_psus = False
+    for fv in fru_versions:
         if not isinstance(fv, dict):
             continue
-        exps = _filter_by_controller(fv.get("expander-versions", []), "controller", ctrl_up)
+        if fv.get("midplane-versions"):
+            has_midplane = True
+        exps = _order_by_controller(fv.get("expander-versions", []), "controller")
         if exps:
-            target_expanders.extend(exps)
-            fv_entry = {
-                "object-name": fv.get("object-name", "fru-versions"),
-            }
-            if "enclosure-id" in fv:
-                fv_entry["enclosure-id"] = fv["enclosure-id"]
-            fv_entry["expander-versions"] = exps
-            filtered_fru_versions.append(fv_entry)
-    if not target_expanders:
-        raise ValueError(f"P61070-001: missing expander-versions for controller {ctrl_up}")
+            fv["expander-versions"] = exps
+            exp_ctrls.update(str(e.get("controller", "")).strip().upper() for e in exps)
+        if fv.get("psu-versions"):
+            has_psus = True
+    if not has_midplane:
+        raise ValueError("P61070-001: missing midplane-versions in 'show configuration'")
+    if not {"A", "B"}.issubset(exp_ctrls):
+        raise ValueError("P61070-001: missing expander-versions for Controller A or B")
+    if not has_psus:
+        raise ValueError("P61070-001: missing psu-versions in 'show configuration'")
 
-    target_ports = _filter_by_controller(cfg_cmd.get("port", []), "controller", ctrl_up)
-    if not target_ports:
-        target_ports = _filter_by_controller(target_ctrls[0].get("port", []), "controller", ctrl_up)
-    if not target_ports:
-        raise ValueError(f"P61070-001: missing ports for controller {ctrl_up}")
+    ports = copy.deepcopy(cfg_cmd.get("port", []))
+    if not ports:
+        for ctrl in ordered_ctrls:
+            ports.extend(copy.deepcopy(ctrl.get("port", [])))
+    ports = _order_by_controller(ports, "controller")
+    port_ctrls = {str(p.get("controller", "")).strip().upper() for p in ports}
+    if not {"A", "B"}.issubset(port_ctrls):
+        raise ValueError("P61070-001: missing ports for Controller A or B")
+    cfg_cmd["port"] = ports
 
-    # Trim sibling ports/expanders nested inside controller dict when present? No sibling is inside
-    # target_ctrls[0] anyway because target_ctrls[0] is strictly the target controller object.
-    cfg_frus = [
-        copy.deepcopy(f)
-        for f in cfg_cmd.get("enclosure-fru", [])
-        if str(f.get("name", "")).strip().upper() == "RAID_IOM"
-        and str(f.get("serial-number", "")).strip().upper() == sn_up
-    ]
-    if len(cfg_frus) != 1:
-        raise ValueError(f"P61070-001: missing RAID_IOM FRU for SN '{sn_up}' in 'show configuration'")
+    if not cfg_cmd.get("enclosures"):
+        raise ValueError("P61070-001: missing enclosures in 'show configuration'")
+    if not cfg_cmd.get("enclosure-sku") or not cfg_cmd.get("enclosure-fru"):
+        raise ValueError("P61070-001: missing enclosure-sku or enclosure-fru in 'show configuration'")
 
-    # 5. show certificates
-    cert_cmd = raw_commands["show certificates"]
-    target_certs = _filter_by_controller(cert_cmd.get("certificates", []), "certificate-controller", ctrl_up)
-    if not target_certs:
-        raise ValueError(f"P61070-001: missing certificate for controller {ctrl_up}")
+    cert_cmd = copy.deepcopy(raw_commands["show certificates"])
+    certs = _order_by_controller(cert_cmd.get("certificates", []), "certificate-controller")
+    cert_ctrls = {str(c.get("certificate-controller", "")).strip().upper() for c in certs}
+    if not {"A", "B"}.issubset(cert_ctrls):
+        raise ValueError("P61070-001: missing certificate for Controller A or B")
+    cert_cmd["certificates"] = certs
 
-    return {
-        "show firmware-bundles": {
-            "firmware-bundles": fw_bundles,
-            "status": copy.deepcopy(fw_cmd["status"]),
-        },
-        "show system": {
-            "system": sys_list,
-            "status": copy.deepcopy(sys_cmd["status"]),
-        },
-        "show frus detail": {
-            "enclosure-fru": target_frus,
-            "status": copy.deepcopy(frus_cmd["status"]),
-        },
-        "show configuration": {
-            "system": cfg_sys,
-            "controllers": target_ctrls,
-            "dns-parameters": target_dns,
-            "mgmt-hostnames": target_mgmt,
-            "versions": ordered_versions,
-            "fru-versions": filtered_fru_versions,
-            "port": target_ports,
-            "enclosure-fru": cfg_frus,
-            "status": copy.deepcopy(cfg_cmd["status"]),
-        },
-        "show certificates": {
-            "certificates": target_certs,
-            "status": copy.deepcopy(cert_cmd["status"]),
-        },
+    prepared = {
+        "show firmware-bundles": fw_cmd,
+        "show system": sys_cmd,
+        "show license": lic_cmd,
+        "show frus detail": frus_cmd,
+        "show frus secrets": secrets_cmd,
+        "show configuration": cfg_cmd,
+        "show certificates": cert_cmd,
     }
+    return prepared, controller_role, ctrl_letter
 
 
 def _kv(label, value):
@@ -758,97 +733,12 @@ def _render_certificates_cli(cert_cmd):
     return lines
 
 
-def render_p61070_cli_report(filtered_data, target_sn, ctrl_letter):
-    """Render FW.txt in MSA CLI format matching Section 4 of the P61070-001 OFAIR PDF."""
-    del target_sn, ctrl_letter
-    lines = []
+def render_p61070_cli_report(data, target_sn, ctrl_letter=None):
+    """Render FW.txt in MSA CLI format matching Section 4 (pages 4-12) of the P61070-001 FAIR PDF."""
+    del ctrl_letter
+    from .extract_s3t80 import render_s3t80_cli_report
 
-    # 1. # show firmware-bundles
-    fw_cmd = filtered_data["show firmware-bundles"]
-    fw_h = ("Bundle", "Version Build Date", "Status", "Health", "Reason", "Action")
-    fw_rows = [fw_h]
-    for b in fw_cmd["firmware-bundles"]:
-        fw_rows.append((
-            b.get("bundle-version", ""),
-            b.get("build-date", ""),
-            b.get("status", ""),
-            b.get("health", ""),
-            b.get("health-reason", ""),
-            b.get("health-recommendation", ""),
-        ))
-    fw_w = _compute_col_widths(fw_rows, [15, 24, 15, 9, 8, 6])
-    fw_rule = max(76, sum(fw_w[:-1]) + len(fw_h[-1]))
-    lines.extend([
-        "# show firmware-bundles",
-        "",
-        _format_table_row(fw_h, fw_w),
-        "-" * fw_rule,
-    ])
-    lines.extend(_format_table_row(row, fw_w) for row in fw_rows[1:])
-    lines.append("-" * fw_rule)
-    lines.extend(_format_status_lines(fw_cmd["status"]))
-    lines.extend(["", ""])
-
-    # 2. # show system
-    sys_cmd = filtered_data["show system"]
-    lines.append("# show system")
-    lines.append("")
-    lines.extend(_render_system_info_lines(sys_cmd["system"][0], include_scsi=False, underline="------------------"))
-    lines.extend(_format_status_lines(sys_cmd["status"]))
-    lines.extend(["", ""])
-
-    # 3. # show frus detail
-    frus_cmd = filtered_data["show frus detail"]
-    lines.append("# show frus detail")
-    lines.append("")
-    lines.extend(_render_fru_lines(frus_cmd["enclosure-fru"][0], underline="------", include_enclosure_id=True))
-    lines.extend(_format_status_lines(frus_cmd["status"]))
-    lines.extend(["", ""])
-
-    # 4. # show configuration
-    cfg_cmd = filtered_data["show configuration"]
-    lines.append("# show configuration")
-    lines.append("")
-    lines.extend(_render_system_info_lines(cfg_cmd["system"][0], include_scsi=True, underline="--------------------------"))
-    lines.append("")
-    lines.extend(_render_controller_lines(cfg_cmd["controllers"][0]))
-
-    for dns in cfg_cmd.get("dns-parameters", []):
-        cid = str(dns.get("controller", "")).strip()
-        lines.extend([
-            "",
-            f"Controller {cid}",
-            "----------------",
-            _kv("Controller", cid),
-            _kv("Name Servers", dns.get("name-servers", "")),
-            _kv("Search Domains", dns.get("search-domains", "")),
-        ])
-
-    for mgmt in cfg_cmd.get("mgmt-hostnames", []):
-        lines.extend([
-            "",
-            "Management Hostnames",
-            "---------------------------------",
-            _kv("Controller", mgmt.get("controller", "")),
-            _kv("DNS management-hostname", mgmt.get("mgmt-hostname", "")),
-            _kv("Domain Name(DNS)", mgmt.get("domain-name", "")),
-        ])
-
-    lines.append("")
-    lines.extend(_render_versions_table_cli(cfg_cmd["versions"]))
-    lines.append("")
-    lines.extend(_render_expanders_cli(cfg_cmd["fru-versions"]))
-    lines.append("")
-    lines.extend(_render_ports_cli(cfg_cmd["port"]))
-    lines.append("")
-    lines.extend(_render_fru_lines(cfg_cmd["enclosure-fru"][0], underline="---", include_enclosure_id=True))
-    lines.extend(_format_status_lines(cfg_cmd["status"]))
-    lines.extend(["", ""])
-
-    # 5. # show certificates
-    lines.extend(_render_certificates_cli(filtered_data["show certificates"]))
-
-    return [line.rstrip() + "\n" for line in lines]
+    return render_s3t80_cli_report(data, target_sn)
 
 
 def _dump_raw_node(node, indent, out):
@@ -904,25 +794,32 @@ def _render_raw_versions_md_table(versions_list):
     return lines
 
 
-def render_p61070_raw_report(filtered_data, target_sn, ctrl_letter):
-    """Render FW_RAW.md with clean Markdown sections, 2-column versions table, and full key:value dumps."""
-    role = "ctrla" if ctrl_letter.upper() == "A" else "ctrlb"
+def render_p61070_raw_report(data, target_sn, ctrl_letter):
+    """Render FW_RAW.md with clean Markdown sections, Versions/PSU tables, and full key:value dumps."""
+    from .extract_s1h41 import _render_raw_psu_versions_md_table
+
+    ctrl_up = ctrl_letter.strip().upper()
+    role = "ctrla" if ctrl_up == "A" else "ctrlb"
     lines = [
         f"# Raw MSA CLI Data — {P61070_PART_NUMBER}",
         "",
         f"- **Part Number**: `{P61070_PART_NUMBER}`",
         f"- **Target SN**: `{target_sn}`",
-        f"- **Controller**: Controller {ctrl_letter.upper()} (`{role}`)",
-        "- **Commands**: 5 (`show firmware-bundles`, `show system`, `show frus detail`, `show configuration`, `show certificates`)",
+        "- **Unit Type**: Controller (`IO P61070` / HPE MSA 2070 16G FC Controller)",
+        f"- **Controller**: Controller {ctrl_up} (`{role}`)",
+        "- **Commands**: 7 (`show firmware-bundles`, `show system`, `show license`, `show frus detail`, `show frus secrets`, `show configuration`, `show certificates`)",
         "",
     ]
 
     for cmd in P61070_ALL_COMMANDS:
         lines.append(f"## `# {cmd}`")
         lines.append("")
-        cmd_data = filtered_data[cmd]
-        if cmd == "show configuration" and cmd_data.get("versions"):
-            lines.extend(_render_raw_versions_md_table(cmd_data["versions"]))
+        cmd_data = data[cmd]
+        if cmd == "show configuration":
+            if cmd_data.get("versions"):
+                lines.extend(_render_raw_versions_md_table(cmd_data["versions"]))
+            if cmd_data.get("fru-versions"):
+                lines.extend(_render_raw_psu_versions_md_table(cmd_data["fru-versions"]))
             lines.append("### Raw Data")
             lines.append("")
         lines.append("```yaml")
@@ -944,12 +841,7 @@ def extract_p61070_logs(test_results_dir, target_sn):
     raw_commands = parse_p61070_mfg_default_commands(mfg_log_path)
     raw_commands["show certificates"] = parse_p61070_certificates(cert_log_path)
 
-    controller, ctrl_letter = detect_p61070_controller(
-        raw_commands["show configuration"],
-        raw_commands["show frus detail"],
-        target_sn,
-    )
-    filtered = filter_p61070_data(raw_commands, target_sn, ctrl_letter)
-    cli_lines = render_p61070_cli_report(filtered, target_sn, ctrl_letter)
-    raw_lines = render_p61070_raw_report(filtered, target_sn, ctrl_letter)
-    return cli_lines, raw_lines, controller
+    prepared, controller_role, ctrl_letter = prepare_p61070_data(raw_commands, target_sn)
+    cli_lines = render_p61070_cli_report(prepared, target_sn, ctrl_letter)
+    raw_lines = render_p61070_raw_report(prepared, target_sn, ctrl_letter)
+    return cli_lines, raw_lines, controller_role

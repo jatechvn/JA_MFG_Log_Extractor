@@ -1,12 +1,20 @@
-# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.8.7
+# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.8.8
 
 Tài liệu hướng dẫn chi tiết các thao tác vận hành, cấu hình kết nối từ xa (Indirect Bridge) và sử dụng công cụ **JA_MFG_Log_Extractor** dành cho kỹ sư kiểm thử (TE), kỹ sư sản xuất (PE), kỹ sư phân tích lỗi (FA) và nhân viên vận hành trạm test.
 
-### Thao tác mới trong v1.8.7
+### Thao tác mới trong v1.8.8
 
-- **Kiến trúc Module hóa (`module/`)**: Phân tách rõ ràng 18 module độc lập (`log_io`, `extract_chassis_5u`, `extract_chassis_2u12`, `extract_fan_5u`, `extract_iom_6ghwj`, `extract_rpc73`, `extract_psu`, `extract_juno`, `extract_basic`, `extract_p61070`, `extract_s1h41`, `extract_s1h42`, `extract_s1h44`, `extract_s1h47`, `extract_s1h48`, `extract_s1h54`, `extract_s3t80`, `reporting`, `console_style`, `extraction_workflows`, `cli_ui`), bảo toàn tương thích tuyệt đối cho CLI và launcher.
+- **Quét đa trạm tự động (`--fleet-scan` / Menu `[8]`) & Tối ưu Bridge (`BridgeSessionPool`)**:
+  - Cho phép tìm và trích xuất/tải log hàng loạt trên nhiều trạm test (toàn bộ Line 1–3, theo Line hoặc dải IP) mà không cần nhớ chính xác IP từng trạm, tự động quét bù lỗi kênh SSH thoáng qua.
+- **Lọc Log Thông minh & Tải Gói Gốc (`--stage`, `--status`, `--all-logs`, `--download-only`)**:
+  - Mặc định ưu tiên công đoạn hoàn thiện `rbod_fin2`/`jbod_cto` và kết quả `PASS` mới nhất (đọc trạng thái `PASS`/`FAIL`/`RUN` trực tiếp bên trong file `.zip` từ xa mà không cần tải toàn bộ archive); hiển thị cột `Công đoạn` rõ ràng, hỗ trợ phím `S` để hiện tất cả gói ẩn, `--batch-dir` tự khử trùng theo SN và Selective Fast Fetch tối ưu theo công đoạn.
+
+- **Kiến trúc Module hóa (`module/`)**: Phân tách rõ ràng các module độc lập (`log_io`, `extract_chassis_5u`, `extract_chassis_2u12`, `extract_fan_5u`, `extract_iom_6ghwj`, `extract_rpc73`, `extract_psu`, `extract_juno`, `extract_basic`, `extract_p61070`, `extract_p61071`, `extract_p61073`, `extract_p71558`, `extract_s1h41`, `extract_s1h42`, `extract_s1h44`, `extract_s1h47`, `extract_s1h48`, `extract_s1h54`, `extract_s3t80`, `reporting`, `console_style`, `extraction_workflows`, `cli_ui`), bảo toàn tương thích tuyệt đối cho CLI và launcher.
 - **Hỗ trợ Dòng Sản phẩm HPE MSA 2070 / JBOD Enclosure (FAIR)**:
-  - `P61070-001`: Xuất `FW_<SN>.txt` (5 lệnh chuẩn CLI) và `FW_RAW_<SN>.md` (bảng Markdown `Versions` 2 cột & dump YAML) từ `test_mfg_restore_default_setting` và `test_restore_defaults_factory_remove_certs`.
+  - `P61070-001`: Xuất `FW_<SN>.txt` (7 lệnh chuẩn FAIR trang 4–12 giống `P71558-001` / `S3T80-62001`, giữ đủ Controller A & B, 12 LFF / 24 SFF slots, 16Gb FC ports, `show license`, `show fru detail`, `show fru secrets detail`, `show certificates`) và `FW_RAW_<SN>.md` (bảng Markdown `Versions` & `PSU Versions` 2 cột + dump YAML) từ `test_mfg_restore_default_setting` và `test_restore_defaults_factory_remove_certs`.
+  - `P61071-001`: Xuất `FW_<SN>.txt` (7 lệnh chuẩn FAIR trang 4–13 gồm cổng iSCSI + khối 11 trường `Port Details`, giữ đủ Controller A & B, 12 LFF / 24 SFF slots, `show license`, `show fru detail`, `show fru secrets detail`, `show certificates`) và `FW_RAW_<SN>.md`, xác thực chéo SN theo `RAID_IOM` Controller A/B (`ctrla`/`ctrlb`).
+  - `P61073-001`: Xuất `FW_<SN>.txt` (7 lệnh chuẩn FAIR Rev J trang 4–12 gồm cổng 12Gb SAS kèm `Topo(C)`/`Lanes Expected`/`Active Lanes`/`Disabled Lanes`, giữ đủ Controller A & B, 12 LFF / 24 SFF slots, `show license`, `show fru detail`, `show fru secrets detail`, `show certificates`) và `FW_RAW_<SN>.md`, xác thực chéo SN theo `RAID_IOM` Controller A/B (`ctrla`/`ctrlb`).
+  - `P71558-001`: Xuất `FW_<SN>.txt` (7 lệnh chuẩn FAIR trang 4–16 giống `S3T80-62001`, giữ đủ Controller A & B, 24 SFF slots, 32Gb FC ports, `show license`, `show fru detail`, `show fru secrets detail`, `show certificates`) và `FW_RAW_<SN>.md`, xác thực chéo SN theo `RAID_IOM` Controller A/B (`ctrla`/`ctrlb`).
   - `S1H41-62001`: Xuất `FW_<SN>.txt` (6 lệnh chuẩn gồm `show license`, đầy đủ Controller A & B, Ports A & B) và `FW_RAW_<SN>.md`.
   - `S1H42-62001`: Xuất `FW_<SN>.txt` (8 lệnh chuẩn gồm `show frus detail`, `show frus secrets detail`, 24 SFF slots, Ports 16Gb và `show advanced-settings`) và `FW_RAW_<SN>.md`.
   - `S1H44-62001`: Xuất `FW_<SN>.txt` (8 lệnh chuẩn gồm `show frus detail`, `show frus secrets detail`, 24 SFF slots, Ports 10/25GbE iSCSI kèm `Port Details` và `show advanced-settings`) và `FW_RAW_<SN>.md`.
@@ -64,7 +72,7 @@ Khi khởi động, màn hình menu chính hiển thị 7 lựa chọn. Toàn b�
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────┐
-│  CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS) - v1.8.7  │
+│  CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS) - v1.8.8  │
 └─────────────────────────────────────────────────────────────────────┘
 
 Vui lòng chọn chế độ làm việc:
@@ -121,11 +129,14 @@ Vui lòng chọn chế độ làm việc:
 > - **Thư mục đơn vị**: `<PN>_<SN>/` (viết hoa PN đã chuẩn hóa ký tự an toàn; tự fallback `<SN>/` nếu không xác định được PN; không lồng kép nếu đường dẫn xuất đã kết thúc bằng `<PN>_<SN>` hoặc `<SN>`).
 > - **Nhóm 1 tệp `.txt`**: `<SN>.txt` (2U `NP0W0`/`J2PTD`, 2U12 `G1JNY`/`WTK5R`, 2U24 `TYNP0`/`W7DDK`, Fan 5U `11JVX`, IOM `RPC73`/`9D57G`/`6GHWJ`/`XR0PC`, PSU `DYJW5`/`0R4C4`, HPE MSA 2U JBOD `S1H54-62001` / `S1H55-62001`).
 > - **Nhóm 2 tệp `.txt`**: `FW_<SN>.txt` và `VPD_<SN>.txt` (IO chuẩn `TD214`/`SAF...`, Chassis 5U `W47DG`/`7PNTN`/`F8JVR`).
-> - **Nhóm HPE MSA**: `FW_<SN>.txt` và `FW_RAW_<SN>.md` (`P61070-001`, `S1H41-62001`–`S1H48-62001`, `S3T80-62001`).
+> - **Nhóm HPE MSA**: `FW_<SN>.txt` và `FW_RAW_<SN>.md` (`P61070-001`, `P61071-001`, `P61073-001`, `P71558-001`, `S1H41-62001`–`S1H48-62001`, `S3T80-62001`).
 > - **Nhóm Juno 4U (`FVB...`)**: 6 tệp `FW_<SN>.txt`, `VPD_<SN>.txt`, `GETVPD_<SN>.txt`, `VER_<SN>.txt`, `Restore_Default_<SN>.txt`, `Provisioning_State_<SN>.txt`.
 
 - **IO Controller chuẩn (`SAF...`)**: `FW_<SN>.txt`, `VPD_<SN>.txt`.
-- **IO HPE MSA (`P61070-001`)**: nhận diện theo PN trong metadata hoặc tên gói log (kèm SN 10 ký tự như `1VAD4YB000`/`1VAD4YB007`, `2MXD2YG0S0`/`2MXD2YG0S2`). Sinh 2 tệp `FW_<SN>.txt` (định dạng MSA CLI theo Section 4 FAIR) và `FW_RAW_<SN>.md` (dữ liệu thô `key: value` + bảng Markdown 2 cột `Versions`). Gồm đúng 5 lệnh: `# show firmware-bundles`, `# show system`, `# show frus detail`, `# show configuration` (giữ bảng `Versions` 2 cột A & B sạch không dính cột, các phần còn lại lọc riêng Controller/IOM/Expander/Ports/FRU của SN đích) từ step `test_mfg_restore_default_setting`, và `# show certificates` sau reset cuối cùng từ step `test_restore_defaults_factory_remove_certs` kèm đúng dòng trạng thái thật trong log.
+- **IO HPE MSA (`P61070-001`, HPE MSA 2070 16G FC Controller / IOM)**: nhận diện theo PN trong metadata hoặc tên gói log 2 controller (kèm SN 10 ký tự như `1VAD4YB005`/`1VAD4YB00T`, `1VAD4YB000`/`1VAD4YB007`, `2MXD2YG0S0`/`2MXD2YG0S2`). Sinh 2 tệp `FW_<SN>.txt` (định dạng MSA CLI theo Section 4 FAIR Rev J trang 4–12 với đủ 7 lệnh không lọc bớt controller: `# show firmware-bundles`, `# show system`, `# show license`, `# show fru detail`, `# show fru secrets detail`, `# show configuration` gồm cả A & B, Ports 16Gb A/B, 12 LFF hoặc 24 SFF slots, và `# show certificates` A & B) và `FW_RAW_<SN>.md` (kèm Target SN, `Controller A/B (ctrla/ctrlb)`, bảng Markdown `Versions` và `PSU Versions`), xác thực chéo SN theo `RAID_IOM` FRU (`UPPER IOM SLOT` / `LOWER IOM SLOT`) và `redundancy`.
+- **IO HPE MSA (`P61071-001`, HPE MSA 2070 iSCSI Controller / IOM)**: nhận diện theo PN trong metadata hoặc tên gói log 2 controller (kèm SN 10 ký tự như `1VAD4YB00W`/`1VAD4YB00Y`, `ACVD1RW3LL`). Sinh 2 tệp `FW_<SN>.txt` (định dạng MSA CLI theo Section 4 FAIR Rev J trang 4–13 với đủ 7 lệnh không lọc bớt controller, `Product ID: MSA 2070 iSCSI`, Ports A/B 10/25GbE iSCSI `iqn...` kèm khối 11 trường `Port Details` cho từng cổng, 12 LFF hoặc 24 SFF slots, và `# show certificates` A & B) và `FW_RAW_<SN>.md` (kèm Target SN, `Controller A/B (ctrla/ctrlb)`, bảng Markdown `Versions` và `PSU Versions`), xác thực chéo SN theo `RAID_IOM` FRU (`UPPER IOM SLOT` / `LOWER IOM SLOT`) và `redundancy`.
+- **IO HPE MSA (`P61073-001`, HPE MSA 2070 SAS Controller / IOM)**: nhận diện theo PN trong metadata hoặc tên gói log 2 controller (kèm SN 10 ký tự như `1VAD4YB02B`/`1VAD4YB01W`, `ACVD1RW1QL`). Sinh 2 tệp `FW_<SN>.txt` (định dạng MSA CLI theo Section 4 FAIR Rev J trang 4–12 với đủ 7 lệnh không lọc bớt controller, `Product ID: MSA 2070 SAS`, Ports A/B chuẩn 12Gb SAS kèm `Topo(C)`/`Lanes Expected`/`Active Lanes`/`Disabled Lanes`, 12 LFF hoặc 24 SFF slots, và `# show certificates` A & B) và `FW_RAW_<SN>.md` (kèm Target SN, `Controller A/B (ctrla/ctrlb)`, bảng Markdown `Versions` và `PSU Versions`), xác thực chéo SN theo `RAID_IOM` FRU (`UPPER IOM SLOT` / `LOWER IOM SLOT`) và `redundancy`.
+- **IO HPE MSA (`P71558-001`, HPE MSA 2070 32G FC Controller / IOM)**: nhận diện theo PN trong metadata hoặc tên gói log 2 controller (kèm SN 10 ký tự như `1VAD4YB02J`/`1VAD4YB02S`, `ACVD1GW00M`). Sinh 2 tệp `FW_<SN>.txt` (định dạng MSA CLI theo Section 5 FAIR trang 4–16 với đủ 7 lệnh không lọc bớt controller: `# show firmware-bundles`, `# show system`, `# show license`, `# show fru detail`, `# show fru secrets detail`, `# show configuration` gồm cả A & B, Ports 32Gb A/B, 24 SFF slots, và `# show certificates` A & B) và `FW_RAW_<SN>.md` (kèm Target SN, `Controller A/B (ctrla/ctrlb)`, bảng Markdown `Versions` và `PSU Versions`), xác thực chéo SN theo `RAID_IOM` FRU (`UPPER IOM SLOT` / `LOWER IOM SLOT`) và `redundancy`.
 - **IOM 6GHWJ & XR0PC (`SAF...` DELL CONTROLLER)**: nhận diện theo PN `6GHWJ` hoặc `XR0PC` (hỗ trợ `0`/`DH-`) trong metadata, tên gói log hoặc PCD `Initializing PCD Object` ở Step 07 (`vpd_validation`). Cả hai xuất 1 tệp `<SN>.txt` (148 dòng, không có CRLF cuối file): 9 dòng `|0250|Canister firmware`..`CPLD` (gán `ctrla`/`ctrlb` theo mapping thiết bị Step 02), bảng `FW match` (Step 02 — `6GHWJ` bỏ tiền tố timestamp kèm dòng 40 `\t`; `XR0PC` giữ nguyên timestamp Step 02 kèm dòng 40 trống sạch), khối `VPD 49 (1) - Canister Customer` (`0000:`–`00d0:`, dòng trống, `0360:`–`03b0:`) và bảng `Checking <ctrl> customer VPD (ID = 49)` đến hết đường kẻ sau `fru_description` (khớp SN đích).
 - **IOM RPC73 / 9D57G (`SAF...` có VPD 49 chứa 'RPC73')**: Dòng SP ưu tiên PN trong tên gói log. Báo cáo `<SN>.txt`. Với log dùng mã `|3898|`, chọn canister theo SN trong VPD 49: PN `RPC73` và `9D57G` lấy bảng validation đến hết dấu phân cách sau `fru_description` (140 dòng theo mẫu hiện hành), giữ CRLF ở cuối file. Log kiểu cũ giữ báo cáo 139 dòng.
 - **Chassis 5U Dell (`SGF...` / `W47DG` / `5U84`)**: `FW_<SN>.txt` (21 dòng), `VPD_<SN>.txt` (216 dòng).
@@ -158,12 +169,21 @@ Vui lòng chọn chế độ làm việc:
 - `--latest <N>`: Chỉ lấy `N` bản log mới nhất của mỗi SN (mặc định đọc từ `config.json`: `1`).
 - `--days <D>`: Chỉ tìm log trong `D` ngày gần nhất (`0` = không giới hạn).
 - `--keep-raw-zip`: Lưu thêm bản `.zip` đầy đủ của thư mục log vào `<App_Dir>/downloads/<IP>/`.
+- `--stage <list>`: Lọc log từ xa theo công đoạn, cách nhau dấu phẩy (mặc định từ `config.json`: `rbod_fin2,jbod_cto`; hỗ trợ alias `fin2`, `cto`, `fin1`, `bft`, `fqa`, `psu`, `generic`, hoặc `all`).
+- `--status <pass|fail|run|all>`: Lọc log từ xa theo trạng thái (mặc định từ `config.json`: `pass`; khi bật `--diagnose` sẽ tự nới sang `all` để phân tích lỗi). Hỗ trợ đọc cả metadata/tail log bên trong file `.zip` từ xa trên Linux/Windows.
+- `--all-logs`: Tắt bộ lọc công đoạn/trạng thái mặc định để xem hoặc tải mọi log khớp SN.
+- `--download-only`: Chỉ tải gói log đầy đủ (`.zip`) về `<App_Dir>/downloads/<IP>/` (hoặc `--output-dir`) mà không giải nén trích báo cáo.
+- `--fleet-scan [SCOPE]`: Quét đa trạm tìm SN không cần nhớ IP (mặc định `all` = toàn bộ 52 trạm active Line 1–3; hỗ trợ `line1`/`line2`/`line3`, `all-stations`, hoặc dải IP như `172-195`, `116.180-185,174`). Dùng chung bộ lọc `rbod_fin2`/`jbod_cto` + `PASS` + mới nhất, có thể kết hợp `--download-only`, `--list-only`, `--all-logs`, hoặc menu `[8]`.
+- `--scan-timeout <giây>`: Giới hạn timeout kết nối/quét mỗi trạm khi chạy `--fleet-scan` (mặc định: `5`).
 - `--connection <auto|direct|bridge>`: Chế độ kết nối (mặc định: `auto`).
 - `--bridge-transport <auto|ssh|winrm>`: Giao thức cầu nối (mặc định: `auto`).
 
+> **Hành vi lọc mặc định (cấu hình tại mục `log_filter` trong `config.json`)**:
+> Ưu tiên các gói `PASS` mới nhất thuộc `rbod_fin2` hoặc `jbod_cto`. Nếu không thấy gói khớp: chế độ tương tác (`[1]`) và `--list-only` tự fallback sang công đoạn khác (vd `psu_test`, `chassis_generic`, `rbod_bft`) hoặc toàn bộ gói tìm được; người dùng có thể gõ **`S`** khi chọn để hiện lại toàn bộ các gói bị ẩn. Chế độ tự động/batch chỉ fallback sang công đoạn khác còn `PASS` và **không** tự tải nhầm log `FAIL` (báo lỗi rõ ràng và ghi vào `retry_failed.csv`).
+
 ### Các cờ lệnh Nội bộ & Batch:
 - `--input-dir <log_dir_or_zip> [--target-sn <sn>] [--output-dir <out_dir>]`: Trích xuất 1 thư mục hoặc file nén `.zip`/`.tar.gz` (mặc định xuất vào `./reports`).
-- `--batch-dir <thư_mục_gốc>`: Quét và trích xuất đa luồng tất cả log con / file nén vào `./reports`.
+- `--batch-dir <thư_mục_gốc>`: Quét và trích xuất đa luồng tất cả log con / file nén vào `./reports` (mặc định khử trùng theo SN, ưu tiên `PASS` mới nhất của `rbod_fin2`/`jbod_cto`, vẫn giữ fixture không có metadata `-`; thêm `--all-logs` để chạy toàn bộ).
 - `--csv-file <đường_dẫn_csv>`: Chạy hàng loạt đa luồng theo file CSV/TXT.
 - `--workers <số_luồng>`: Số luồng xử lý song song khi chạy batch (mặc định: `4`).
 - `--cycle-time`: Chỉ phân tích nhanh Cycle Time & Test Metadata và xuất `./reports/Cycle_Time_Summary.csv`.

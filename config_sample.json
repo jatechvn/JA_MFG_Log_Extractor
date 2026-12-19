@@ -27,5 +27,14 @@
     "auto_open_batch": false,
     "enable_clipboard_hint": true,
     "max_recent_history": 5
+  },
+  "log_filter": {
+    "default_stages": [
+      "rbod_fin2",
+      "jbod_cto"
+    ],
+    "default_status": "PASS",
+    "auto_pick_latest": true,
+    "fallback_if_no_match": true
   }
 }

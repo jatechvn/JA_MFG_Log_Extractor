@@ -1,6 +1,6 @@
 # JA_MFG_Log_Extractor
 
-![Version](https://img.shields.io/badge/version-1.8.7-blue)
+![Version](https://img.shields.io/badge/version-1.8.8-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/license-Proprietary-orange)
@@ -20,7 +20,7 @@
 | **Chassis 2U12 Dell (G1JNY / WTK5R)** | `SGF...` / `G1JNY` / `WTK5R` | `<SN>.txt` | Dell 2U12 Chassis. Xuất `<SN>.txt` (129 dòng: 3 dòng Midplane Step 07, VPD 18 `0000..00d0` + `0340..03a0`, bảng Customer VPD 18 tới hết `fru_description` kèm đối chiếu `serial_number`). |
 | **Chassis 2U24 Dell (TYNP0 / W7DDK)** | `SGF...` / `TYNP0` / `W7DDK` | `<SN>.txt` | Dell 2U24 Chassis. Xuất `<SN>.txt` (126 dòng: 3 dòng Midplane Step 07, VPD 18 `0000..00e0` + `0360..0390`, bảng Customer VPD 18 tới hết `fru_description` kèm đối chiếu `serial_number`). |
 | **IOM 6GHWJ & XR0PC** | `SAF...` / `6GHWJ` / `XR0PC` | `FW_VPD.txt` | Dell Controller IOM. Xuất `FW_VPD.txt` (148 dòng: 9 dòng Canister FW + `FW match` Step 02, VPD 49 Step 07 + bảng Customer VPD tới hết `fru_description`; `6GHWJ` bỏ timestamp kèm dòng 40 `\t`, `XR0PC` giữ timestamp Step 02 kèm dòng 40 trống sạch). |
-| **HPE MSA IO Controller** | `P61070-001` (`1VAD4YB...`, `2MXD2YG...`) | `FW.txt`, `FW_RAW.md` | HPE MSA 2070 FC Controller theo Section 4 FAIR. Xuất `FW.txt` (chuẩn CLI 5 lệnh không dính cột) và `FW_RAW.md` (bảng Markdown `Versions` 2 cột và dump YAML lọc theo SN đích). |
+| **HPE MSA IO Controller (FC / iSCSI / SAS)** | `P61070-001` (16G FC), `P61071-001` (iSCSI), `P61073-001` (SAS), `P71558-001` (32G FC) | `FW_<SN>.txt`, `FW_RAW_<SN>.md` | Bộ 4 Controller/IOM HPE MSA 2070 chuẩn 7 lệnh FAIR Rev J (giữ đủ Controller A & B, Midplane, PSU, Slots, Ports chuyên biệt theo chuẩn FC/iSCSI/SAS, `show certificates` A & B), xác thực chéo SN theo `RAID_IOM`. |
 | **HPE MSA Chassis LFF** | `S1H41-62001` (`1VAD4ZB...`, `ACVD1DW...`) | `FW.txt`, `FW_RAW.md` | HPE MSA 2070 FC LFF Chassis theo Section 4 FAIR Rev D. Xuất `FW.txt` (đầy đủ 7 lệnh chuẩn, `show fru detail`, `show fru secrets detail`, 2 Controller A & B, Ports A & B) và `FW_RAW.md`. |
 | **HPE MSA Chassis 16Gb SFF** | `S1H42-62001` (`1VAD4ZB...`, `2MXD3DG...`) | `FW.txt`, `FW_RAW.md` | HPE MSA 2070 16Gb FC SFF Chassis theo Section 4 FAIR. Xuất `FW.txt` (8 lệnh chuẩn gồm `show frus secrets detail`, 24 SFF slots, 16Gb FC ports, `show advanced-settings`) và `FW_RAW.md`. |
 | **HPE MSA Chassis 10/25GbE iSCSI SFF** | `S1H44-62001` (`1VAD4ZB...`, `2MXD43G...`) | `FW.txt`, `FW_RAW.md` | HPE MSA 2070 10/25GbE iSCSI SFF Chassis theo Section 4 FAIR. Xuất `FW.txt` (8 lệnh chuẩn, controller `P61071-001`, ports iSCSI kèm `Port Details` 11 trường, 24 SFF slots, `show advanced-settings`) và `FW_RAW.md`. |
@@ -36,8 +36,16 @@
 
 ---
 
-## 🚀 Tính năng nổi bật (v1.8.7)
+## 🚀 Tính năng nổi bật (v1.8.8)
 
+- 🛰 **Quét Đa Trạm Tự Động (`--fleet-scan` / Menu `[8]`) & `BridgeSessionPool`**:
+  - `module/fleet_scanner.py` + `BridgeSessionPool` thread-safe (tối đa 4 kênh/SSH) tự động tìm và trích xuất/tải log hàng loạt trên toàn Line 1–3, theo Line hoặc dải IP mà không cần nhớ IP trạm.
+- 🎯 **Lọc Log Thông minh & Tải Gói Gốc (`--stage`, `--status`, `--all-logs`, `--download-only`)**:
+  - Mặc định ưu tiên `rbod_fin2`/`jbod_cto` và `PASS` mới nhất (đọc trạng thái `PASS`/`FAIL`/`RUN` trực tiếp bên trong `.zip` từ xa), bổ sung cột `Công đoạn`, phím `S` hiện gói ẩn, khử trùng `--batch-dir` và Selective Fast Fetch theo công đoạn.
+- ⚡ **Hoàn thiện Bộ 4 Controller / IOM HPE MSA 2070 (Chuẩn 7 Lệnh FAIR)**:
+  - Nâng cấp `P61070-001` (16G FC) lên 7 lệnh FAIR và bổ sung `P61071-001` (iSCSI), `P61073-001` (SAS), `P71558-001` (32G FC).
+- 🧪 **Mở rộng Bộ Kiểm Thử Tự Động Toàn Diện (145 Unit Tests)**:
+  - Bổ sung 35 tests mới (`test_p71558_reports.py`, `test_p61071_reports.py`, `test_p61073_reports.py`, `test_remote_log_filter.py`, `test_package_b_features.py`, `test_fleet_scanner.py`), đạt 145/145 OK.
 - ⚡ **Hỗ trợ HPE MSA 2U 12d Drive Enclosure (`S1H54-62001` & `S1H55-62001`)**:
   - Tạo module chuyên biệt `module/extract_s1h54.py` (`Chas S1H54` & `Chas S1H55`), ưu tiên định tuyến trước nhánh PSU/2U để tránh nhận nhầm gói log JBOD CTO.
   - Xuất `<SN>.txt` (181 dòng, 12 khối FW + VPD từ Step 06 & Step 07) vào `<PN>_<SN>/` với đối chiếu chéo `customer_sn`/`tla_sn`.
@@ -139,7 +147,10 @@ JA_MFG_Log_Extractor/
 │   ├── extract_rpc73.py     # Parser cho IOM RPC73 & 9D57G
 │   ├── extract_psu.py       # Parser cho PSU 2U DYJW5 & 5U 0R4C4
 │   ├── extract_juno.py      # Parser cho Chassis 4U Juno
-│   ├── extract_p61070.py    # Parser cho HPE MSA 2070 FC Controller P61070-001
+│   ├── extract_p61070.py    # Parser cho HPE MSA 2070 16G FC Controller P61070-001
+│   ├── extract_p61071.py    # Parser cho HPE MSA 2070 iSCSI Controller P61071-001
+│   ├── extract_p61073.py    # Parser cho HPE MSA 2070 SAS Controller P61073-001
+│   ├── extract_p71558.py    # Parser cho HPE MSA 2070 32G FC Controller P71558-001
 │   ├── extract_s1h41.py     # Parser cho HPE MSA 2070 FC LFF Chassis S1H41-62001
 │   ├── extract_s1h42.py     # Parser cho HPE MSA 2070 16Gb FC SFF Chassis S1H42-62001
 │   ├── extract_s1h44.py     # Parser cho HPE MSA 2070 10/25GbE iSCSI SFF Chassis S1H44-62001
@@ -151,13 +162,14 @@ JA_MFG_Log_Extractor/
 │   ├── reporting.py         # Tổng hợp báo cáo, Cycle Time, Golden Sample diff & chẩn đoán
 │   ├── cli_ui.py            # Giao diện tương tác terminal, menu & dialogs
 │   ├── console_style.py     # Định nghĩa mã màu ANSI console
-│   ├── bridge.py            # Cầu nối SSH direct-tcpip & WinRM TCP Proxy fallback
+│   ├── bridge.py            # Cầu nối SSH direct-tcpip, BridgeSessionPool & WinRM TCP Proxy
+│   ├── fleet_scanner.py     # Quét đa trạm 2 pha & lọc log đa trạm (--fleet-scan)
 │   ├── remote_fetcher.py    # Tìm kiếm & tải chọn lọc siêu tốc qua SFTP
 │   ├── config.py            # Cấu hình kết nối & đọc config.json
 │   ├── ip_utils.py          # Chuẩn hóa IP rút gọn (116.174 / 116174 -> 172.19.116.174)
 │   ├── winrm_socket.py      # Socket-like adapter cho WinRM Bridge
 │   └── winrm_bridge.ps1     # Kịch bản PowerShell TCP Bridge trên trạm trung gian
-├── tests/                   # Bộ 110 kiểm thử tự động toàn diện
+├── tests/                   # Bộ 145 kiểm thử tự động toàn diện
 ├── config_sample.json       # Mẫu cấu hình kết nối từ xa (sao chép thành config.json)
 ├── Chay_Tool_Log.bat        # Trình khởi chạy thích ứng Windows
 ├── mau_danh_sach_log.csv    # File CSV mẫu cho chế độ xử lý hàng loạt
