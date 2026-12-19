@@ -1,6 +1,6 @@
 # JA_MFG_Log_Extractor
 
-![Version](https://img.shields.io/badge/version-1.8.8-blue)
+![Version](https://img.shields.io/badge/version-1.9.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/license-Proprietary-orange)
@@ -36,9 +36,16 @@
 
 ---
 
-## 🚀 Tính năng nổi bật (v1.8.8)
+## 🚀 Tính năng nổi bật (v1.9.0)
 
-- 🛰 **Quét Đa Trạm Tự Động (`--fleet-scan` / Menu `[8]`) & `BridgeSessionPool`**:
+- 🖥 **Giao diện Web UI Hiện đại Mặc định (`web/`) & Python Web Backend Stdlib (`module/web_*.py`)**:
+  - Mở mặc định khi chạy `Chay_Tool_Log.bat` hoặc `extract_mfg_logs.py` (cổng `8765`, bind LAN `0.0.0.0` kèm phân quyền Admin `FT`/`123`, hoặc `--local-only`).
+  - Giao diện React 18 + Vite 5 + TypeScript (0 thư viện UI nặng): **Remote** (nhiều hàng IP–SN `+`/`-`, bản đồ trạm tương tác), **Fleet Scan**, **Local/Batch**, **Reports** (Golden Sample Diff có cấu trúc), **Cycle Time**, đa ngôn ngữ `VI/EN/ZH`, Light/Dark theme, `Ctrl+K` Command Palette.
+  - Bộ phân tích dải IP/SN (`188 ~ 190`, `116.188..190`, `1VAD4YB005 ~ 008`, `SAFVN26468368EA ~ EC`) hỗ trợ `batch-search` đa trạm qua SSE.
+- 🏗 **Tái Cấu trúc Module Phẳng & Gỡ bỏ `module/cli_ui.py` (`158` Unit Tests Pass)**:
+  - Phá vòng import chéo 10 module MSA 2070 (`msa2070_common`, `msa2070_cli_render`, `msa2070_raw_render`), tách `parser_registry`, `remote_workflow`, `batch_workflow`, `fleet_engine`, `remote_commands`, `log_table_format`, `extract_chassis_5u_f8jvr`, rút gọn `extract_mfg_logs.py` xuống `319` LOC nhưng giữ 100% cờ Headless CLI.
+  - Bổ sung [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md) (Read-First Routing), đạt `158/158` unit tests OK (`test_parser_registry.py`, `test_range_parsing.py`, `test_web_api.py`).
+- 🛰 **Quét Đa Trạm Tự Động (`--fleet-scan`) & `BridgeSessionPool`**:
   - `module/fleet_scanner.py` + `BridgeSessionPool` thread-safe (tối đa 4 kênh/SSH) tự động tìm và trích xuất/tải log hàng loạt trên toàn Line 1–3, theo Line hoặc dải IP mà không cần nhớ IP trạm.
 - 🎯 **Lọc Log Thông minh & Tải Gói Gốc (`--stage`, `--status`, `--all-logs`, `--download-only`)**:
   - Mặc định ưu tiên `rbod_fin2`/`jbod_cto` và `PASS` mới nhất (đọc trạng thái `PASS`/`FAIL`/`RUN` trực tiếp bên trong `.zip` từ xa), bổ sung cột `Công đoạn`, phím `S` hiện gói ẩn, khử trùng `--batch-dir` và Selective Fast Fetch theo công đoạn.
@@ -136,12 +143,26 @@ python extract_mfg_logs.py --csv-file mau_danh_sach_log.csv --workers 4
 
 ```text
 JA_MFG_Log_Extractor/
-├── extract_mfg_logs.py      # Entrypoint chính (CLI args + dispatch)
-├── module/                  # Hệ thống submodule chuyên biệt
+├── extract_mfg_logs.py      # Entrypoint mỏng: Web UI mặc định + Headless CLI
+├── web/                     # Web Frontend (React 18 + Vite 5 + TypeScript)
+├── assets/                  # Tài nguyên logo & icon ứng dụng
+├── docs/                    # Tài liệu kiến trúc (FEATURE_MAP.md, AI_CONTEXT.md, AI_HANDOFF.md)
+├── module/                  # Hệ thống submodule phẳng chuyên biệt (0 circular imports)
+│   ├── parser_registry.py   # Bảng tra PN & điều phối dispatch tập trung
+│   ├── msa2070_common.py    # Helper dùng chung cho họ HPE MSA 2070
+│   ├── msa2070_cli_render.py# Render FW_<SN>.txt chuẩn MSA CLI
+│   ├── msa2070_raw_render.py# Render FW_RAW_<SN>.md bảng Markdown + YAML
+│   ├── web_server.py        # ThreadingHTTPServer + SSE + SPA static server
+│   ├── web_auth.py          # Xác thực Admin (PBKDF2-HMAC-SHA256) & phân quyền LAN
+│   ├── web_jobs.py          # Hàng đợi background jobs & SSE pub/sub
+│   ├── web_handlers_system.py # API health, stations, catalog, config, history
+│   ├── web_handlers_reports.py# API duyệt reports/ & Golden Sample Diff
+│   ├── web_handlers_work.py # API local, batch, cycle-time, remote, fleet
 │   ├── log_io.py            # Quản lý đọc/ghi, giải nén stream & đường dẫn log
 │   ├── extract_basic.py     # Parser cho IO tiêu chuẩn (SAF...) & Chassis 2U
 │   ├── extract_chassis_2u12.py # Parser cho Dell 2U12 (G1JNY/WTK5R) & 2U24 (TYNP0/W7DDK)
-│   ├── extract_chassis_5u.py# Parser cho Dell 5U W47DG, 7PNTN & F8JVR
+│   ├── extract_chassis_5u.py# Parser cho Dell 5U W47DG & 7PNTN
+│   ├── extract_chassis_5u_f8jvr.py # Parser chuyên biệt cho Dell 5U84 F8JVR
 │   ├── extract_fan_5u.py    # Parser cho Dell Fan 5U 11JVX
 │   ├── extract_iom_6ghwj.py # Parser cho Dell IOM 6GHWJ / XR0PC
 │   ├── extract_rpc73.py     # Parser cho IOM RPC73 & 9D57G
@@ -158,18 +179,22 @@ JA_MFG_Log_Extractor/
 │   ├── extract_s1h48.py     # Parser cho HPE MSA 2070 12Gb SAS SFF Chassis S1H48-62001
 │   ├── extract_s1h54.py     # Parser cho HPE MSA 2U Drive Enclosure S1H54-62001 & S1H55-62001
 │   ├── extract_s3t80.py     # Parser cho HPE MSA 2070 32Gb FC SFF Chassis S3T80-62001
-│   ├── extraction_workflows.py # Điều phối quy trình trích xuất (Local, Remote, Batch)
+│   ├── extraction_workflows.py # Điều phối trích xuất đơn lẻ & nhận diện SN
+│   ├── remote_workflow.py   # Điều phối quy trình trích xuất từ xa
+│   ├── batch_workflow.py    # Điều phối quy trình batch & Cycle Time
+│   ├── remote_commands.py   # Sinh lệnh Linux/Windows tìm & nén log từ xa
+│   ├── log_table_format.py  # Định dạng bảng log console (20-140 cột)
 │   ├── reporting.py         # Tổng hợp báo cáo, Cycle Time, Golden Sample diff & chẩn đoán
-│   ├── cli_ui.py            # Giao diện tương tác terminal, menu & dialogs
 │   ├── console_style.py     # Định nghĩa mã màu ANSI console
 │   ├── bridge.py            # Cầu nối SSH direct-tcpip, BridgeSessionPool & WinRM TCP Proxy
-│   ├── fleet_scanner.py     # Quét đa trạm 2 pha & lọc log đa trạm (--fleet-scan)
+│   ├── fleet_scanner.py     # Điều phối quét đa trạm (--fleet-scan)
+│   ├── fleet_engine.py      # Engine quét đa trạm 2 pha + callback tiến độ SSE
 │   ├── remote_fetcher.py    # Tìm kiếm & tải chọn lọc siêu tốc qua SFTP
 │   ├── config.py            # Cấu hình kết nối & đọc config.json
-│   ├── ip_utils.py          # Chuẩn hóa IP rút gọn (116.174 / 116174 -> 172.19.116.174)
+│   ├── ip_utils.py          # Chuẩn hóa & mở rộng dải IP (expand_ip_list)
 │   ├── winrm_socket.py      # Socket-like adapter cho WinRM Bridge
 │   └── winrm_bridge.ps1     # Kịch bản PowerShell TCP Bridge trên trạm trung gian
-├── tests/                   # Bộ 145 kiểm thử tự động toàn diện
+├── tests/                   # Bộ 158 kiểm thử tự động toàn diện
 ├── config_sample.json       # Mẫu cấu hình kết nối từ xa (sao chép thành config.json)
 ├── Chay_Tool_Log.bat        # Trình khởi chạy thích ứng Windows
 ├── mau_danh_sach_log.csv    # File CSV mẫu cho chế độ xử lý hàng loạt

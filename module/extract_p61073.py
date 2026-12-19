@@ -1,15 +1,5 @@
 """HPE MSA 2070 SAS Controller / IOM (PN P61073-001) FW & Raw CLI log extraction."""
 
-from .extract_p61070 import (
-    P61070_VERSION_FIELDS,
-    _compute_col_widths,
-    _dump_raw_node,
-    _format_status_lines,
-    _format_table_row,
-    _kv,
-    _render_certificates_cli,
-    _render_raw_versions_md_table,
-)
 from .extract_p71558 import (
     detect_p71558_controller,
     find_p71558_certificates_log,
@@ -18,23 +8,33 @@ from .extract_p71558 import (
     parse_p71558_mfg_default_commands,
     prepare_p71558_data,
 )
-from .extract_s1h41 import (
-    S1H41_LICENSE_FIELDS,
+from .extract_s1h48 import _render_ports_sas_s1h48
+from .log_io import get_log_package_pn
+from .msa2070_cli_render import (
+    _compute_col_widths,
+    _format_status_lines,
+    _format_table_row,
+    _kv,
+    _render_certificates_cli,
     _render_controller_chassis,
     _render_fru_versions_chassis,
-    _render_raw_psu_versions_md_table,
     _render_sku_and_frus_chassis,
     _render_storage_and_enclosure_tables,
     _render_system_info_chassis,
     _render_two_column_kv_table,
 )
-from .extract_s1h48 import _render_ports_sas_s1h48
-from .extract_s3t80 import (
-    S3T80_ALL_COMMANDS,
+from .msa2070_common import (
+    MSA_ALL_COMMANDS as S3T80_ALL_COMMANDS,
+    MSA_MFG_COMMANDS as S3T80_MFG_COMMANDS,
+    P61070_VERSION_FIELDS,
+    S1H41_LICENSE_FIELDS,
     S3T80_FRU_SECRETS_FIELDS,
-    S3T80_MFG_COMMANDS,
 )
-from .log_io import get_log_package_pn
+from .msa2070_raw_render import (
+    _dump_raw_node,
+    _render_raw_psu_versions_md_table,
+    _render_raw_versions_md_table,
+)
 
 P61073_PART_NUMBER = "P61073-001"
 P61073_CLI_REPORT_NAME = "FW.txt"

@@ -2,74 +2,35 @@
 
 import ast
 import copy
-import os
 import re
 import xml.etree.ElementTree as ET
 
-from .extract_p61070 import (
-    P61070_VERSION_FIELDS,
-    _compute_col_widths,
-    _dump_raw_node,
-    _find_matching_step_dirs_desc,
-    _format_status_lines,
-    _format_table_row,
-    _has_valid_status,
-    _kv,
-    _parse_xml_response,
-    _render_certificates_cli,
-    _render_raw_versions_md_table,
+from .extract_s1h41 import validate_s1h41_target_sn
+from .log_io import get_log_package_pn, to_long_path
+from .msa2070_cli_render import (
+    _render_ports_s3t80,
+    render_msa_7cmd_cli_report,
 )
-from .extract_s1h41 import (
-    S1H41_LICENSE_FIELDS,
+from .msa2070_common import (
+    MSA_ALL_COMMANDS,
+    MSA_MFG_COMMANDS,
+    S3T80_FRU_SECRETS_FIELDS,
+    _has_valid_status,
     _order_by_controller,
     _parse_last_xml_command,
-    _render_controller_chassis,
-    _render_fru_versions_chassis,
-    _render_raw_psu_versions_md_table,
-    _render_sku_and_frus_chassis,
-    _render_storage_and_enclosure_tables,
-    _render_system_info_chassis,
-    _render_two_column_kv_table,
+    _parse_xml_response,
     _require_controllers_a_and_b,
-    validate_s1h41_target_sn,
+    find_msa_certificates_log,
+    find_msa_mfg_default_log,
 )
-from .log_io import find_step_dir, get_log_package_pn, to_long_path
+from .msa2070_raw_render import render_msa_raw_markdown
 
 S3T80_PART_NUMBER = "S3T80-62001"
 S3T80_CLI_REPORT_NAME = "FW.txt"
 S3T80_RAW_REPORT_NAME = "FW_RAW.md"
 
-S3T80_MFG_COMMANDS = (
-    "show firmware-bundles",
-    "show system",
-    "show license",
-    "show frus detail",
-    "show frus secrets",
-    "show configuration",
-)
-
-S3T80_ALL_COMMANDS = (
-    "show firmware-bundles",
-    "show system",
-    "show license",
-    "show frus detail",
-    "show frus secrets",
-    "show configuration",
-    "show certificates",
-)
-
-S3T80_FRU_SECRETS_FIELDS = (
-    ("FRU ID OUI", "fru-oui"),
-    ("FRU ID Revision Level", "fru-revlevel"),
-    ("Supplier Part Number", "fru-supplierpn"),
-    ("Supplier Serial Number", "fru-suppliersn"),
-    ("Top Level Assembly Part Number", "fru-tlapn"),
-    ("Top Level Assembly Serial Number", "fru-tlasn"),
-    ("OEM Part Number", "fru-oempn"),
-    ("OEM Serial Number", "fru-oemsn"),
-    ("SCSI Vendor ID", "fru-vendorid"),
-    ("SCSI Product ID", "fru-productid"),
-)
+S3T80_MFG_COMMANDS = MSA_MFG_COMMANDS
+S3T80_ALL_COMMANDS = MSA_ALL_COMMANDS
 
 
 def check_is_s3t80(folder_name="", part_number=""):
@@ -82,35 +43,12 @@ def check_is_s3t80(folder_name="", part_number=""):
 
 def find_s3t80_mfg_default_log(test_results_dir):
     """Locate the mfg restore default debug.log containing MSA show commands."""
-    try:
-        step_dir = find_step_dir(test_results_dir, "test_mfg_restore_default_setting")
-    except FileNotFoundError:
-        step_dir = find_step_dir(test_results_dir, "rbod_test_mfg_default")
-    log_path = os.path.join(step_dir, "debug.log")
-    if not os.path.isfile(to_long_path(log_path)):
-        raise FileNotFoundError(f"S3T80-62001: missing debug.log in {step_dir}")
-    return log_path
+    return find_msa_mfg_default_log(test_results_dir, S3T80_PART_NUMBER)
 
 
 def find_s3t80_certificates_log(test_results_dir):
     """Locate the post-remove-certs restore_default debug.log containing show certificates XML."""
-    search_patterns = ("test_restore_defaults_factory_remove_certs", "restore_default")
-    checked = set()
-    for pattern in search_patterns:
-        for step_dir in _find_matching_step_dirs_desc(test_results_dir, pattern):
-            norm_dir = os.path.normpath(step_dir)
-            if norm_dir in checked:
-                continue
-            checked.add(norm_dir)
-            log_path = os.path.join(step_dir, "debug.log")
-            long_log = to_long_path(log_path)
-            if not os.path.isfile(long_log):
-                continue
-            with open(long_log, "r", encoding="utf-8", errors="replace") as f:
-                content = f.read()
-            if 'REQUEST="show certificates"' in content:
-                return log_path
-    raise ValueError("S3T80-62001: missing 'show certificates' XML response in restore_default steps")
+    return find_msa_certificates_log(test_results_dir, S3T80_PART_NUMBER)
 
 
 def _extract_s3t80_mfg_command(text, cmd):
@@ -222,7 +160,7 @@ def prepare_s3t80_data(raw_commands, target_sn):
     if not cfg_cmd.get("system"):
         raise ValueError("S3T80-62001: empty system list in 'show configuration'")
 
-    ordered_ctrls = _require_controllers_a_and_b(cfg_cmd.get("controllers", []))
+    ordered_ctrls = _require_controllers_a_and_b(cfg_cmd.get("controllers", []), pn_label=S3T80_PART_NUMBER)
     cfg_cmd["controllers"] = ordered_ctrls
     cfg_cmd["dns-parameters"] = _order_by_controller(cfg_cmd.get("dns-parameters", []), "controller")
     cfg_cmd["mgmt-hostnames"] = _order_by_controller(cfg_cmd.get("mgmt-hostnames", []), "controller")
@@ -293,223 +231,21 @@ def prepare_s3t80_data(raw_commands, target_sn):
     }
 
 
-def _render_ports_s3t80(ports):
-    """Render Ports A & B tables leaving Speed(A) empty when actual-speed is N/A."""
-    lines = []
-    groups = [
-        [p for p in ports if str(p.get("controller", "")).strip().upper() == "A"],
-        [p for p in ports if str(p.get("controller", "")).strip().upper() == "B"],
-    ]
-    groups = [g for g in groups if g]
-
-    for g_idx, group in enumerate(groups):
-        if g_idx > 0:
-            lines.append("")
-        main_header = ("Ports", "Media", "Target ID", "Status", "Speed(A)", "Speed(C)", "Health", "Reason", "Action")
-        main_rows = [main_header]
-        sub_header = ("Topo(C)", "PID", "SFP Status", "Part Number", "Supported Speeds")
-        sub_rows = [sub_header]
-
-        for p in group:
-            actual_spd = str(p.get("actual-speed", "")).strip()
-            cfg_spd = str(p.get("configured-speed", "")).strip()
-            speed_a = "" if (not actual_spd or actual_spd.upper() == "N/A") else actual_spd
-            main_rows.append((
-                p.get("port", ""),
-                p.get("media", ""),
-                p.get("target-id", ""),
-                p.get("status", ""),
-                speed_a,
-                cfg_spd,
-                p.get("health", ""),
-                p.get("health-reason", ""),
-                "",
-            ))
-            fc = (p.get("fc-port") or [{}])[0]
-            sfp_present = str(fc.get("sfp-present", "")).strip().lower() == "present"
-            sfp_status = fc.get("sfp-status", "OK") if sfp_present else "Not present"
-            sfp_pn = fc.get("sfp-part-number", "") if sfp_present else ""
-            sfp_speeds = fc.get("sfp-supported-speeds", "N/A") if sfp_present else "N/A"
-            sub_rows.append((
-                fc.get("configured-topology", "PTP"),
-                fc.get("primary-loop-id", "N/A"),
-                sfp_status,
-                sfp_pn,
-                sfp_speeds,
-            ))
-
-        mw = _compute_col_widths(main_rows, [8, 8, 19, 15, 10, 10, 9, 8, 6])
-        sw = _compute_col_widths(sub_rows, [10, 6, 13, 21, 16])
-        main_rule = max(76, sum(mw[:-1]) + len(main_header[-1]))
-        sub_rule = max(66, sum(sw[:-1]) + len(sub_header[-1]))
-
-        lines.extend([_format_table_row(main_header, mw), "-" * main_rule])
-        for i in range(1, len(main_rows)):
-            lines.append(_format_table_row(main_rows[i], mw))
-            lines.append("   " + _format_table_row(sub_header, sw))
-            lines.append("   " + ("-" * sub_rule))
-            lines.append("   " + _format_table_row(sub_rows[i], sw))
-        lines.append("-" * main_rule)
-
-    return lines
-
-
 def render_s3t80_cli_report(data, target_sn):
     """Render FW.txt in MSA CLI format matching Section 4 of the S3T80-62001 FAIR PDF."""
     del target_sn
-    lines = []
-
-    # 1. # show firmware-bundles
-    fw_cmd = data["show firmware-bundles"]
-    fw_h = ("Bundle Version", "Build Date", "Status", "Health", "Reason", "Action")
-    fw_rows = [fw_h]
-    for b in fw_cmd["firmware-bundles"]:
-        fw_rows.append((
-            b.get("bundle-version", ""),
-            b.get("build-date", ""),
-            b.get("status", ""),
-            b.get("health", ""),
-            b.get("health-reason", ""),
-            b.get("health-recommendation", ""),
-        ))
-    fw_w = _compute_col_widths(fw_rows, [17, 23, 10, 9, 9, 6])
-    fw_rule = max(76, sum(fw_w[:-1]) + len(fw_h[-1]))
-    lines.extend([
-        "# show firmware-bundles",
-        "",
-        _format_table_row(fw_h, fw_w),
-        "-" * fw_rule,
-    ])
-    lines.extend(_format_table_row(row, fw_w) for row in fw_rows[1:])
-    lines.append("-" * fw_rule)
-    lines.extend(_format_status_lines(fw_cmd["status"]))
-    lines.extend(["", ""])
-
-    # 2. # show system
-    sys_cmd = data["show system"]
-    lines.extend(["# show system", ""])
-    lines.extend(_render_system_info_chassis(sys_cmd["system"][0], include_scsi=False))
-    lines.extend(_format_status_lines(sys_cmd["status"]))
-    lines.extend(["", ""])
-
-    # 3. # show license
-    lic_cmd = data["show license"]
-    lic_obj = lic_cmd["license"][0]
-    lines.extend(["# show license", ""])
-    lines.extend(_kv(lbl, lic_obj.get(key, "")) for lbl, key in S1H41_LICENSE_FIELDS)
-    lines.extend(_format_status_lines(lic_cmd["status"]))
-    lines.extend(["", ""])
-
-    # 4. # show fru detail
-    frus_cmd = data["show frus detail"]
-    lines.extend(["# show fru detail", ""])
-    lines.extend(_render_sku_and_frus_chassis(frus_cmd["enclosure-sku"], frus_cmd["enclosure-fru"]))
-    lines.append("")
-    lines.extend(_format_status_lines(frus_cmd["status"]))
-    lines.extend(["", ""])
-
-    # 5. # show fru secrets detail
-    secrets_cmd = data["show frus secrets"]
-    lines.extend(["# show fru secrets detail", ""])
-    for idx, sec in enumerate(secrets_cmd["enclosure-fru-secrets"]):
-        if idx > 0:
-            lines.append("")
-        lines.extend(["Midplane Information", "--------------------"])
-        lines.extend(_kv(lbl, sec.get(key, "")) for lbl, key in S3T80_FRU_SECRETS_FIELDS)
-    lines.append("")
-    lines.extend(_format_status_lines(secrets_cmd["status"]))
-    lines.extend(["", ""])
-
-    # 6. # show configuration
-    cfg_cmd = data["show configuration"]
-    lines.extend(["# show configuration", ""])
-    lines.extend(_render_system_info_chassis(cfg_cmd["system"][0], include_scsi=True))
-
-    for ctrl in cfg_cmd["controllers"]:
-        lines.append("")
-        lines.extend(_render_controller_chassis(ctrl))
-
-    for dns in cfg_cmd.get("dns-parameters", []):
-        cid = str(dns.get("controller", "")).strip()
-        lines.extend([
-            "",
-            f"Controller {cid}",
-            "------------",
-            _kv("Controller", cid),
-            _kv("Name Servers", dns.get("name-servers", "")),
-            _kv("Search Domains", dns.get("search-domains", "")),
-        ])
-
-    for mgmt in cfg_cmd.get("mgmt-hostnames", []):
-        lines.extend([
-            "",
-            "Management Hostnames",
-            "--------------------",
-            _kv("Controller", mgmt.get("controller", "")),
-            _kv("DNS management-hostname", mgmt.get("mgmt-hostname", "")),
-            _kv("Domain Name(DNS)", mgmt.get("domain-name", "")),
-        ])
-
-    ver_by_obj = {str(v.get("object-name", "")).lower(): v for v in cfg_cmd["versions"]}
-    lines.append("")
-    lines.extend(_render_two_column_kv_table(
-        [
-            ("Controller A Versions", ver_by_obj["controller-a-versions"]),
-            ("Controller B Versions", ver_by_obj["controller-b-versions"]),
-        ],
-        P61070_VERSION_FIELDS,
-    ))
-
-    lines.append("")
-    lines.extend(_render_fru_versions_chassis(cfg_cmd["fru-versions"]))
-    lines.append("")
-    lines.extend(_render_ports_s3t80(cfg_cmd["port"]))
-    lines.append("")
-    lines.extend(_render_storage_and_enclosure_tables(cfg_cmd))
-    lines.append("")
-    lines.extend(_render_sku_and_frus_chassis(cfg_cmd["enclosure-sku"], cfg_cmd["enclosure-fru"]))
-    lines.append("")
-    lines.extend(_format_status_lines(cfg_cmd["status"]))
-    lines.extend(["", ""])
-
-    # 7. # show certificates
-    lines.extend(_render_certificates_cli(data["show certificates"]))
-
-    return [line.rstrip() + "\n" for line in lines]
+    return render_msa_7cmd_cli_report(data, fru_secrets_fields=S3T80_FRU_SECRETS_FIELDS, ports_renderer=_render_ports_s3t80)
 
 
 def render_s3t80_raw_report(data, target_sn):
     """Render FW_RAW.md with clean Markdown tables and complete key:value dumps."""
-    lines = [
-        f"# Raw MSA CLI Data — {S3T80_PART_NUMBER}",
-        "",
-        f"- **Part Number**: `{S3T80_PART_NUMBER}`",
-        f"- **Target SN**: `{target_sn}`",
-        "- **Unit Type**: Chassis (`Chas S3T80` / HPE MSA 2070 32Gb FC SFF Storage)",
-        "- **Commands**: 7 (`show firmware-bundles`, `show system`, `show license`, `show frus detail`, `show frus secrets`, `show configuration`, `show certificates`)",
-        "",
-    ]
-
-    for cmd in S3T80_ALL_COMMANDS:
-        lines.append(f"## `# {cmd}`")
-        lines.append("")
-        cmd_data = data[cmd]
-        if cmd == "show configuration":
-            if cmd_data.get("versions"):
-                lines.extend(_render_raw_versions_md_table(cmd_data["versions"]))
-            if cmd_data.get("fru-versions"):
-                lines.extend(_render_raw_psu_versions_md_table(cmd_data["fru-versions"]))
-            lines.append("### Raw Data")
-            lines.append("")
-        lines.append("```yaml")
-        _dump_raw_node(cmd_data, 0, lines)
-        lines.append("```")
-        lines.append("")
-
-    while lines and lines[-1] == "":
-        lines.pop()
-
-    return [line.rstrip() + "\n" for line in lines]
+    return render_msa_raw_markdown(
+        S3T80_PART_NUMBER,
+        target_sn,
+        "Chassis (`Chas S3T80` / HPE MSA 2070 32Gb FC SFF Storage)",
+        S3T80_ALL_COMMANDS,
+        data,
+    )
 
 
 def extract_s3t80_logs(test_results_dir, target_sn):

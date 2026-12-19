@@ -3,14 +3,20 @@ setlocal enabledelayedexpansion
 
 cd /d "%~dp0"
 echo ===============================================================================
-echo   DONG GOI BAN PHAT HANH JA_MFG_Log_Extractor v1.8.8
+echo   DONG GOI BAN PHAT HANH JA_MFG_Log_Extractor v1.9.0
 echo ===============================================================================
 
 set "APP_NAME=JA_MFG_Log_Extractor"
-set "APP_VERSION=1.8.8"
+set "APP_VERSION=1.9.0"
 set "ZIP_NAME=%APP_NAME%_v%APP_VERSION%_Windows_x64.zip"
 set "DIST_DIR=%~dp0dist"
 set "PACK_DIR=%~dp0dist_pack\%APP_NAME%_v%APP_VERSION%_Windows_x64"
+
+:: 0. Kiem tra bundle Web UI (web\dist\index.html) truoc khi dung vao dist/
+if not exist "%~dp0web\dist\index.html" (
+    echo [LOI] Chua tim thay web\dist\index.html. Vui long chay: cd web ^&^& npm run build
+    exit /b 1
+)
 
 :: 1. Khoi tao thu muc dong goi tam & bao toan python_runtime tu dist/
 if exist "%~dp0dist_pack" (
@@ -25,6 +31,34 @@ if exist "%~dp0python_runtime" (
 ) else if exist "%DIST_DIR%\python_runtime" (
     echo [*] Dang bao toan va dong goi Python Runtime tu dist\python_runtime...
     move /y "%DIST_DIR%\python_runtime" "%PACK_DIR%\python_runtime" >nul
+)
+
+:: Dam bao runtime nhung co du 2 goi stdlib http/ va html/ cho Web Server (http.server)
+if exist "%PACK_DIR%\python_runtime\Lib" (
+    if not exist "%PACK_DIR%\python_runtime\Lib\http\server.py" (
+        for /f "delims=" %%L in ('python -c "import pathlib, sys; print(pathlib.Path(sys.base_prefix) / 'Lib')" 2^>nul') do set "SYS_PY_LIB=%%L"
+        if defined SYS_PY_LIB if exist "!SYS_PY_LIB!\http\server.py" (
+            echo [*] Bo sung goi stdlib http/ vao python_runtime\Lib...
+            xcopy /e /i /y "!SYS_PY_LIB!\http" "%PACK_DIR%\python_runtime\Lib\http" >nul
+        )
+    )
+    if not exist "%PACK_DIR%\python_runtime\Lib\html\parser.py" (
+        if not defined SYS_PY_LIB (
+            for /f "delims=" %%L in ('python -c "import pathlib, sys; print(pathlib.Path(sys.base_prefix) / 'Lib')" 2^>nul') do set "SYS_PY_LIB=%%L"
+        )
+        if defined SYS_PY_LIB if exist "!SYS_PY_LIB!\html\parser.py" (
+            echo [*] Bo sung goi stdlib html/ vao python_runtime\Lib...
+            xcopy /e /i /y "!SYS_PY_LIB!\html" "%PACK_DIR%\python_runtime\Lib\html" >nul
+        )
+    )
+    if not exist "%PACK_DIR%\python_runtime\Lib\http\server.py" (
+        echo [LOI] python_runtime\Lib thieu goi http/ cho Web Server.
+        exit /b 1
+    )
+    if not exist "%PACK_DIR%\python_runtime\Lib\html\parser.py" (
+        echo [LOI] python_runtime\Lib thieu goi html/ cho Web Server.
+        exit /b 1
+    )
 )
 
 if exist "%DIST_DIR%" (
@@ -52,6 +86,11 @@ mkdir "%PACK_DIR%\module"
 copy /y "%~dp0module\*.py" "%PACK_DIR%\module\" >nul
 copy /y "%~dp0module\*.ps1" "%PACK_DIR%\module\" >nul
 if exist "%~dp0module\README.md" copy /y "%~dp0module\README.md" "%PACK_DIR%\module\" >nul
+
+:: Sao chep bundle Web UI da build (web/dist/)
+echo [*] Dang sao chep giao dien Web (web\dist)...
+mkdir "%PACK_DIR%\web\dist"
+xcopy /e /i /y "%~dp0web\dist\*" "%PACK_DIR%\web\dist\" >nul
 
 :: 3. Bung san ung dung truc tiep vao dist/
 echo [*] Dang bung san ung dung vao dist/...

@@ -480,6 +480,110 @@ def compare_with_golden_sample(generated_dir, sample_dir):
     return all_matched, comp_results
 
 
+def compare_with_golden_sample_structured(generated_dir, sample_dir, max_diff_lines=200):
+    """
+    Pure data Golden Sample Diff Verifier (no ANSI console output, ideal for Web API).
+    Returns a structured dict containing per-file SHA-256 checksums, sizes, line counts, and unified diff lines.
+    """
+    gen_abs = os.path.abspath(str(generated_dir).strip(' "\' \t\r\n'))
+    smp_abs = os.path.abspath(str(sample_dir).strip(' "\' \t\r\n'))
+
+    if not os.path.isdir(to_long_path(gen_abs)):
+        raise FileNotFoundError(f"Thư mục báo cáo không tồn tại: {gen_abs}")
+    if not os.path.isdir(to_long_path(smp_abs)):
+        raise FileNotFoundError(f"Thư mục mẫu (Sample) không tồn tại: {smp_abs}")
+
+    sample_files = sorted([
+        f for f in os.listdir(to_long_path(smp_abs))
+        if os.path.isfile(to_long_path(os.path.join(smp_abs, f))) and f.lower().endswith(('.txt', '.md'))
+    ])
+    gen_files = sorted([
+        f for f in os.listdir(to_long_path(gen_abs))
+        if os.path.isfile(to_long_path(os.path.join(gen_abs, f)))
+        and f.lower().endswith(('.txt', '.md'))
+        and f.upper() != "ERROR_SUMMARY.TXT"
+    ])
+
+    all_matched = bool(sample_files)
+    matched_count = 0
+    file_entries = []
+
+    for fname in sample_files:
+        sp = os.path.join(smp_abs, fname)
+        matched_name = _resolve_generated_match(gen_abs, fname, gen_files)
+        if not matched_name:
+            all_matched = False
+            file_entries.append({
+                "file": fname,
+                "matched_file": None,
+                "match": False,
+                "missing": True,
+                "gen_size": 0,
+                "sample_size": 0,
+                "gen_lines": 0,
+                "sample_lines": 0,
+                "sha256": "",
+                "sample_sha256": "",
+                "line_ending_only_diff": False,
+                "diff_lines": [],
+                "reason": "Missing in generated output",
+            })
+            continue
+
+        gp = os.path.join(gen_abs, matched_name)
+        with open(to_long_path(sp), 'rb') as sf:
+            s_bytes = sf.read()
+        with open(to_long_path(gp), 'rb') as gf:
+            g_bytes = gf.read()
+
+        s_hash = hashlib.sha256(s_bytes).hexdigest()
+        g_hash = hashlib.sha256(g_bytes).hexdigest()
+        s_lines = s_bytes.decode('utf-8', errors='replace').splitlines()
+        g_lines = g_bytes.decode('utf-8', errors='replace').splitlines()
+        exact_match = (s_hash == g_hash)
+        if exact_match:
+            matched_count += 1
+        else:
+            all_matched = False
+
+        diff_lines = []
+        line_ending_only = False
+        reason = ""
+        if not exact_match:
+            diff_full = list(difflib.unified_diff(s_lines, g_lines, fromfile=f"Sample/{fname}", tofile=f"Generated/{matched_name}", lineterm=""))
+            if diff_full:
+                diff_lines = diff_full[:max(1, int(max_diff_lines))]
+                reason = "Content mismatch"
+            elif s_bytes != g_bytes:
+                line_ending_only = True
+                reason = "Line-ending (CRLF/LF) or EOF newline mismatch"
+
+        file_entries.append({
+            "file": fname,
+            "matched_file": matched_name,
+            "match": exact_match,
+            "missing": False,
+            "gen_size": len(g_bytes),
+            "sample_size": len(s_bytes),
+            "gen_lines": len(g_lines),
+            "sample_lines": len(s_lines),
+            "sha256": g_hash,
+            "sample_sha256": s_hash,
+            "line_ending_only_diff": line_ending_only,
+            "diff_lines": diff_lines,
+            "reason": reason,
+        })
+
+    return {
+        "all_matched": all_matched,
+        "generated_dir": gen_abs,
+        "sample_dir": smp_abs,
+        "total_files": len(sample_files),
+        "matched_files": matched_count,
+        "files": file_entries,
+    }
+
+
 def export_cycle_time_summary_csv(results, output_csv_path):
     """
     Export batch extraction and cycle time metadata to Cycle_Time_Summary.csv (UTF-8 with BOM for Excel).

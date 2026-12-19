@@ -1,0 +1,665 @@
+import { useMemo, useRef, useState } from 'react';
+import {
+  api,
+  ExtractResultDTO,
+  RemoteBatchSearchResponse,
+  RemoteLogEntryDTO,
+  RemoteTargetRow,
+  StationsPayload,
+  subscribeJobEvents,
+} from '../services/api';
+import { Lang, t } from '../i18n/translations';
+import { applyStationPick, previewIpList, previewSnList } from '../utils/rangeParser';
+import { StationMapGrid, StationPickMode } from './StationMapGrid';
+import { Clipboard, Download, Minus, Play, Plus, Search } from './Icons';
+
+interface RemoteTabProps {
+  lang: Lang;
+  lanMode: boolean;
+  stations: StationsPayload | null;
+  rows: RemoteTargetRow[];
+  activeRowId: string;
+  onChangeRows: (rows: RemoteTargetRow[]) => void;
+  onChangeActiveRowId: (id: string) => void;
+  onOpenReportFolder: (folderName: string) => void;
+}
+
+export function RemoteTab({
+  lang,
+  lanMode,
+  stations,
+  rows,
+  activeRowId,
+  onChangeRows,
+  onChangeActiveRowId,
+  onOpenReportFolder,
+}: RemoteTabProps) {
+  const nextIdRef = useRef(2);
+  const [stagePreset, setStagePreset] = useState<'default' | 'all'>('default');
+  const [statusFilter, setStatusFilter] = useState<'pass' | 'fail' | 'all'>('pass');
+  const [diagnose, setDiagnose] = useState(false);
+  const [keepZip, setKeepZip] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
+
+  const [batchRes, setBatchRes] = useState<RemoteBatchSearchResponse | null>(null);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobPhase, setJobPhase] = useState<'search' | 'extract' | null>(null);
+  const [jobMsg, setJobMsg] = useState<string>('');
+  const [jobPct, setJobPct] = useState<number | null>(null);
+  const [results, setResults] = useState<ExtractResultDTO[]>([]);
+
+  const ipPrefix = stations?.ip_prefix || '172.19';
+  const octet3 = stations?.octet3 || '116';
+
+  const rowPreviews = useMemo(
+    () =>
+      rows.map((r) => ({
+        id: r.id,
+        ipPrev: previewIpList(r.ip, ipPrefix, octet3),
+        snPrev: previewSnList(r.sn),
+      })),
+    [rows, ipPrefix, octet3],
+  );
+
+  const { activeIps, otherIps } = useMemo(() => {
+    const aSet = new Set<string>();
+    const oSet = new Set<string>();
+    for (const rp of rowPreviews) {
+      for (const ip of rp.ipPrev.ips) {
+        if (rp.id === activeRowId) aSet.add(ip);
+        else oSet.add(ip);
+      }
+    }
+    return { activeIps: aSet, otherIps: oSet };
+  }, [rowPreviews, activeRowId]);
+
+  const updateRow = (id: string, patch: Partial<Pick<RemoteTargetRow, 'ip' | 'sn'>>) => {
+    onChangeRows(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  };
+
+  const addRowAfter = (afterId?: string) => {
+    const newId = `row-${Date.now()}-${nextIdRef.current++}`;
+    const newRow: RemoteTargetRow = { id: newId, ip: '', sn: '' };
+    const idx = afterId ? rows.findIndex((r) => r.id === afterId) : rows.length - 1;
+    const next = [...rows];
+    next.splice(idx >= 0 ? idx + 1 : next.length, 0, newRow);
+    onChangeRows(next);
+    onChangeActiveRowId(newId);
+  };
+
+  const removeRow = (id: string) => {
+    if (rows.length <= 1) return;
+    const idx = rows.findIndex((r) => r.id === id);
+    const next = rows.filter((r) => r.id !== id);
+    onChangeRows(next);
+    if (activeRowId === id) {
+      const fallback = next[Math.min(idx, next.length - 1)];
+      onChangeActiveRowId(fallback.id);
+    }
+  };
+
+  const handleSelectStation = (short2: string, mode: StationPickMode) => {
+    const targetId = rows.some((r) => r.id === activeRowId) ? activeRowId : rows[0].id;
+    const curRow = rows.find((r) => r.id === targetId);
+    if (!curRow) return;
+    updateRow(targetId, { ip: applyStationPick(curRow.ip, short2, mode) });
+    onChangeActiveRowId(targetId);
+  };
+
+  const handlePasteClipboard = async () => {
+    try {
+      const c = await api.clipboard();
+      const targetId = rows.some((r) => r.id === activeRowId) ? activeRowId : rows[0].id;
+      const curRow = rows.find((r) => r.id === targetId);
+      if (!curRow) return;
+
+      // Support pasting multiple "IP<tab/,>SN" lines from Excel
+      const lines = (c.text || '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.length >= 2 && lines.every((l) => l.includes('\t') || l.includes(','))) {
+        const parsedRows: RemoteTargetRow[] = lines.map((line) => {
+          const sep = line.includes('\t') ? '\t' : ',';
+          const parts = line.split(sep);
+          const ipPart = (parts[0] || '').trim();
+          const snPart = parts.slice(1).join(', ').trim();
+          return { id: `row-${Date.now()}-${nextIdRef.current++}`, ip: ipPart, sn: snPart };
+        });
+        onChangeRows(parsedRows);
+        onChangeActiveRowId(parsedRows[0].id);
+        return;
+      }
+
+      const patch: Partial<Pick<RemoteTargetRow, 'ip' | 'sn'>> = {};
+      if (c.detected_ip) patch.ip = c.detected_ip;
+      if (c.detected_sn) patch.sn = c.detected_sn;
+      else if (c.text && !c.detected_ip && !curRow.sn) patch.sn = c.text.trim();
+      if (Object.keys(patch).length > 0) updateRow(targetId, patch);
+    } catch (e: any) {
+      setError(e.message || String(e));
+    }
+  };
+
+  const handleSearch = async () => {
+    setError(null);
+    setResults([]);
+    setBatchRes(null);
+    setSelectedKeys(new Set());
+    setShowHidden(false);
+    setJobPct(10);
+    setJobPhase('search');
+    setJobMsg('Starting...');
+
+    try {
+      const targets = rows.map((r) => ({ row_id: r.id, ip: r.ip.trim(), sn: r.sn.trim() }));
+      const { job_id } = await api.remoteBatchSearch({
+        targets,
+        stages: stagePreset === 'all' ? 'all' : undefined,
+        status_filter: statusFilter === 'all' ? 'all' : statusFilter,
+        all_logs: stagePreset === 'all' && statusFilter === 'all',
+        diagnose,
+      });
+      setJobId(job_id);
+      subscribeJobEvents(
+        job_id,
+        (ev) => {
+          if (ev.type === 'progress') {
+            const total = ev.data.total || 1;
+            const scanned = ev.data.scanned || 0;
+            setJobPct(Math.max(10, Math.round((scanned / total) * 100)));
+            setJobMsg(ev.data.message || `Scanning ${scanned}/${total}...`);
+          } else if (ev.type === 'done') {
+            setJobId(null);
+            setJobPhase(null);
+            setJobPct(null);
+            if (ev.data.status === 'failed') {
+              setError(ev.data.error || 'Search failed');
+            } else if (ev.data.result) {
+              const res = ev.data.result as RemoteBatchSearchResponse;
+              setBatchRes(res);
+              const defaults = new Set<string>();
+              for (const blk of res.hosts) {
+                for (const item of blk.items) {
+                  if (item.entries.length > 0) {
+                    defaults.add(`${blk.host}::${item.sn}::${item.entries[0].remote_path}`);
+                  }
+                }
+              }
+              setSelectedKeys(defaults);
+              setJobMsg('');
+            }
+          }
+        },
+        () => {
+          setJobId(null);
+          setJobPhase(null);
+        },
+      );
+    } catch (e: any) {
+      setError(e.message || String(e));
+      setJobId(null);
+      setJobPhase(null);
+      setJobPct(null);
+    }
+  };
+
+  const toggleKey = (key: string) => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const selectAllVisible = () => {
+    if (!batchRes) return;
+    const all = new Set<string>();
+    for (const blk of batchRes.hosts) {
+      for (const item of blk.items) {
+        const list = showHidden ? item.all_time_entries : item.entries;
+        for (const e of list) {
+          all.add(`${blk.host}::${item.sn}::${e.remote_path}`);
+        }
+      }
+    }
+    setSelectedKeys(all);
+  };
+
+  const runAction = async (downloadOnly: boolean) => {
+    if (!batchRes) return;
+    const hostSelections: Array<{ ip: string; selections: Array<{ sn: string; entries: RemoteLogEntryDTO[] }> }> = [];
+    for (const blk of batchRes.hosts) {
+      const sels: Array<{ sn: string; entries: RemoteLogEntryDTO[] }> = [];
+      for (const item of blk.items) {
+        const list = showHidden ? item.all_time_entries : item.entries;
+        const picked = list.filter((e) => selectedKeys.has(`${blk.host}::${item.sn}::${e.remote_path}`));
+        if (picked.length > 0) sels.push({ sn: item.sn, entries: picked });
+      }
+      if (sels.length > 0) {
+        hostSelections.push({ ip: blk.host, selections: sels });
+      }
+    }
+    if (hostSelections.length === 0) {
+      setError('Vui lòng chọn ít nhất 1 gói log.');
+      return;
+    }
+    setError(null);
+    setJobPct(null);
+    setJobPhase('extract');
+    setJobMsg('Starting...');
+    try {
+      const { job_id } = await api.remoteExtract({
+        host_selections: hostSelections,
+        download_only: downloadOnly,
+        keep_raw_zip: keepZip,
+        diagnose,
+      });
+      setJobId(job_id);
+      subscribeJobEvents(
+        job_id,
+        (ev) => {
+          if (ev.type === 'progress') {
+            setJobMsg(ev.data.message || `${ev.data.phase}: ${ev.data.name || ''}`);
+          } else if (ev.type === 'transfer') {
+            const total = ev.data.total || 0;
+            const pct = total > 0 ? Math.min(100, Math.round((ev.data.transferred / total) * 100)) : 100;
+            setJobPct(pct);
+            setJobMsg(`${ev.data.host ? `[${ev.data.host}] ` : ''}${ev.data.label} (${pct}%)`);
+          } else if (ev.type === 'done') {
+            setJobId(null);
+            setJobPhase(null);
+            setJobPct(null);
+            if (ev.data.status === 'failed') {
+              setError(ev.data.error || 'Job failed');
+            } else {
+              setResults(ev.data.result?.results || []);
+              setJobMsg('');
+            }
+          }
+        },
+        () => {
+          setJobId(null);
+          setJobPhase(null);
+        },
+      );
+    } catch (e: any) {
+      setError(e.message || String(e));
+      setJobPhase(null);
+    }
+  };
+
+  const totalHidden = batchRes
+    ? batchRes.hosts.reduce((acc, blk) => acc + blk.items.reduce((a, b) => a + b.hidden_count, 0), 0)
+    : 0;
+
+  return (
+    <div className="remote-layout">
+      <div className="glass-card stack">
+        <div className="row-between">
+          <h3 className="section-title" style={{ margin: 0 }}>{t(lang, 'stationMap')}</h3>
+          <span className="pill pill-info mono">
+            {stations ? `${stations.active_stations}/${stations.total_stations}` : '...'}
+          </span>
+        </div>
+        <StationMapGrid
+          stations={stations}
+          activeIps={activeIps}
+          otherIps={otherIps}
+          onSelectStation={handleSelectStation}
+        />
+        <div className="muted" style={{ fontSize: '0.72rem' }}>{t(lang, 'mapHint')}</div>
+        <div className="row muted" style={{ fontSize: '0.73rem' }}>
+          <span className="pill st-green">Active</span>
+          <span className="pill st-amber">Line 1/2</span>
+          <span className="pill st-pink">Special</span>
+          <span className="pill st-blue">Reserved</span>
+          <span className="pill st-dim">Inactive</span>
+        </div>
+      </div>
+
+      <div className="stack">
+        <div className="glass-card stack">
+          <div className="row-between">
+            <div className="row">
+              <span className="field-label" style={{ margin: 0 }}>IP – SN Targets ({rows.length})</span>
+              <span className="pill pill-info mono">
+                {activeIps.size + otherIps.size} IPs
+              </span>
+            </div>
+            <button type="button" className="btn btn-sm" onClick={() => addRowAfter()} title={t(lang, 'addRow')}>
+              <Plus size={14} />
+              <span>{t(lang, 'addRow')}</span>
+            </button>
+          </div>
+
+          <div className="target-rows-list">
+            {rows.map((row, idx) => {
+              const rp = rowPreviews[idx];
+              const isActive = row.id === activeRowId;
+              return (
+                <div
+                  key={row.id}
+                  className={`target-row ${isActive ? 'active' : ''}`}
+                  onClick={() => onChangeActiveRowId(row.id)}
+                >
+                  <button
+                    type="button"
+                    className="target-row-idx"
+                    title={`Row #${idx + 1}`}
+                    onClick={() => onChangeActiveRowId(row.id)}
+                  >
+                    #{idx + 1}
+                  </button>
+
+                  <div className="target-field-wrap">
+                    <input
+                      className="input mono"
+                      style={{ padding: '7px 10px' }}
+                      value={row.ip}
+                      onFocus={() => onChangeActiveRowId(row.id)}
+                      onChange={(e) => updateRow(row.id, { ip: e.target.value })}
+                      placeholder={t(lang, 'ipRangePlaceholder')}
+                      onKeyDown={(e) => e.key === 'Enter' && void handleSearch()}
+                    />
+                    {row.ip.trim() && (
+                      <div className={`target-preview-line ${rp?.ipPrev.error ? 'err' : ''}`}>
+                        {rp?.ipPrev.error
+                          ? rp.ipPrev.error
+                          : `${rp?.ipPrev.ips.length || 0} IP: ${(rp?.ipPrev.ips || []).map((ip) => `.${ip.split('.').pop()}`).slice(0, 8).join(', ')}${(rp?.ipPrev.ips.length || 0) > 8 ? ' ...' : ''}`}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="target-field-wrap">
+                    <input
+                      className="input mono"
+                      style={{ padding: '7px 10px' }}
+                      value={row.sn}
+                      onFocus={() => onChangeActiveRowId(row.id)}
+                      onChange={(e) => updateRow(row.id, { sn: e.target.value })}
+                      placeholder={t(lang, 'snRangePlaceholder')}
+                      onKeyDown={(e) => e.key === 'Enter' && void handleSearch()}
+                    />
+                    {row.sn.trim() && (
+                      <div className={`target-preview-line ${rp?.snPrev.error ? 'err' : ''}`}>
+                        {rp?.snPrev.error
+                          ? rp.snPrev.error
+                          : `${rp?.snPrev.sns.length || 0} SN: ${(rp?.snPrev.sns || []).slice(0, 4).join(', ')}${(rp?.snPrev.sns.length || 0) > 4 ? ' ...' : ''}`}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="target-row-btns">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-icon"
+                      title={t(lang, 'addRow')}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addRowAfter(row.id);
+                      }}
+                    >
+                      <Plus size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-icon"
+                      title={t(lang, 'removeRow')}
+                      disabled={rows.length <= 1}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeRow(row.id);
+                      }}
+                    >
+                      <Minus size={14} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="row-between">
+            <div className="row">
+              <button
+                type="button"
+                className={`btn btn-sm ${stagePreset === 'default' ? 'btn-active' : ''}`}
+                onClick={() => setStagePreset('default')}
+              >
+                rbod_fin2 / jbod_cto
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${stagePreset === 'all' ? 'btn-active' : ''}`}
+                onClick={() => setStagePreset('all')}
+              >
+                All Stages
+              </button>
+              <select
+                className="select"
+                style={{ width: 'auto', padding: '4px 8px', fontSize: '0.78rem' }}
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as any)}
+              >
+                <option value="pass">PASS</option>
+                <option value="fail">FAIL</option>
+                <option value="all">ALL Status</option>
+              </select>
+              <label className="row muted" style={{ cursor: 'pointer', gap: 4 }}>
+                <input type="checkbox" checked={diagnose} onChange={(e) => setDiagnose(e.target.checked)} />
+                <span>{t(lang, 'diagnoseLabel')}</span>
+              </label>
+              <label className="row muted" style={{ cursor: 'pointer', gap: 4 }}>
+                <input type="checkbox" checked={keepZip} onChange={(e) => setKeepZip(e.target.checked)} />
+                <span>{t(lang, 'keepZipLabel')}</span>
+              </label>
+            </div>
+            <div className="row">
+              {!lanMode && (
+                <button type="button" className="btn btn-sm" onClick={() => void handlePasteClipboard()}>
+                  <Clipboard size={14} />
+                  <span>{t(lang, 'clipboard')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void handleSearch()}
+                disabled={Boolean(jobId)}
+              >
+                <Search size={14} />
+                <span>{jobPhase === 'search' ? '...' : t(lang, 'search')}</span>
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <div className="alert alert-err">
+              <span>{error}</span>
+              <button type="button" className="btn btn-sm" onClick={() => setError(null)}>×</button>
+            </div>
+          )}
+
+          {jobId && (
+            <div className="sub-card stack" style={{ gap: 6 }}>
+              <div className="row-between">
+                <span className="mono" style={{ fontSize: '0.8rem' }}>{jobMsg}</span>
+                <button type="button" className="btn btn-sm btn-danger" onClick={() => void api.cancelJob(jobId)}>
+                  {t(lang, 'cancel')}
+                </button>
+              </div>
+              <div className="progress-track">
+                <div className="progress-fill" style={{ width: `${jobPct ?? 35}%` }} />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {batchRes && (
+          <div className="glass-card stack">
+            <div className="row-between">
+              <div className="row">
+                <span className="pill pill-info mono">{batchRes.total_hosts} hosts</span>
+                <span className="pill pill-ok mono">{batchRes.ok_hosts} OK</span>
+                {batchRes.failed_hosts > 0 && (
+                  <span className="pill pill-err mono">{batchRes.failed_hosts} Error</span>
+                )}
+                <button type="button" className="btn btn-sm" onClick={selectAllVisible}>
+                  {t(lang, 'selectAll')}
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => setSelectedKeys(new Set())}>
+                  {t(lang, 'clearSel')}
+                </button>
+                {totalHidden > 0 && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${showHidden ? 'btn-active' : ''}`}
+                    onClick={() => setShowHidden((v) => !v)}
+                  >
+                    {showHidden ? t(lang, 'hideHidden') : `${t(lang, 'showHidden')} (+${totalHidden})`}
+                  </button>
+                )}
+              </div>
+              <div className="row">
+                <button type="button" className="btn btn-sm" onClick={() => void runAction(true)} disabled={Boolean(jobId)}>
+                  <Download size={14} />
+                  <span>{t(lang, 'downloadRaw')}</span>
+                </button>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => void runAction(false)} disabled={Boolean(jobId)}>
+                  <Play size={14} />
+                  <span>{t(lang, 'extractSelected')} ({selectedKeys.size})</span>
+                </button>
+              </div>
+            </div>
+
+            {batchRes.hosts.map((blk) => (
+              <div key={blk.host} className="sub-card stack" style={{ gap: 8 }}>
+                <div className="row-between">
+                  <div className="row">
+                    <strong className="mono">{blk.host}:{blk.port}</strong>
+                    {blk.station && <span className="pill pill-info">{blk.station.line} • .{blk.station.octet}</span>}
+                    {!blk.error && (
+                      <>
+                        <span className="pill pill-muted mono">{blk.remote_os.toUpperCase()}</span>
+                        <span className={`pill ${blk.used_bridge ? 'pill-warn' : 'pill-ok'}`}>
+                          {blk.used_bridge ? 'Bridge' : 'Direct'}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  {blk.error && <span className="pill pill-err">ERROR</span>}
+                </div>
+
+                {blk.error ? (
+                  <div className="alert alert-err" style={{ margin: 0 }}>
+                    <span>{blk.error}</span>
+                  </div>
+                ) : (
+                  blk.items.map((item) => {
+                    const list = showHidden ? item.all_time_entries : item.entries;
+                    return (
+                      <div key={`${blk.host}-${item.sn}`} className="stack" style={{ gap: 5 }}>
+                        <div className="row-between">
+                          <div className="row">
+                            <strong className="mono" style={{ fontSize: '0.84rem' }}>{item.sn}</strong>
+                            <span className="muted mono" style={{ fontSize: '0.75rem' }}>{item.found_in_path}</span>
+                          </div>
+                          {item.used_fallback && <span className="pill pill-warn">{item.fallback_reason}</span>}
+                        </div>
+                        <div className="table-wrap">
+                          <table className="data-table">
+                            <thead>
+                              <tr>
+                                <th style={{ width: 34 }} />
+                                <th>Stage</th>
+                                <th>Result</th>
+                                <th>End (MES)</th>
+                                <th>Package Name</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {list.length === 0 ? (
+                                <tr><td colSpan={5} className="muted">{t(lang, 'noData')}</td></tr>
+                              ) : (
+                                list.map((e) => {
+                                  const key = `${blk.host}::${item.sn}::${e.remote_path}`;
+                                  return (
+                                    <tr key={key} onClick={() => toggleKey(key)} style={{ cursor: 'pointer' }}>
+                                      <td>
+                                        <input
+                                          type="checkbox"
+                                          checked={selectedKeys.has(key)}
+                                          onChange={() => toggleKey(key)}
+                                          onClick={(ev) => ev.stopPropagation()}
+                                        />
+                                      </td>
+                                      <td><span className="pill pill-info mono">{e.stage}</span></td>
+                                      <td>
+                                        <span className={`pill ${e.test_result === 'PASS' ? 'pill-ok' : e.test_result === 'FAIL' ? 'pill-err' : 'pill-muted'}`}>
+                                          {e.test_result}
+                                        </span>
+                                      </td>
+                                      <td className="mono" style={{ fontSize: '0.76rem' }}>{e.end_time_str}</td>
+                                      <td className="mono" style={{ fontSize: '0.76rem' }}>{e.name}</td>
+                                    </tr>
+                                  );
+                                })
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {results.length > 0 && (
+          <div className="glass-card stack">
+            <h4 className="section-title" style={{ margin: 0 }}>Kết quả xử lý ({results.length})</h4>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr><th>SN</th><th>Host</th><th>Type</th><th>Ctrl</th><th>Cycle</th><th>Status</th><th>Output</th></tr>
+                </thead>
+                <tbody>
+                  {results.map((r, idx) => (
+                    <tr key={idx}>
+                      <td className="mono">{r.sn}</td>
+                      <td className="mono" style={{ fontSize: '0.76rem' }}>{r.source_target}</td>
+                      <td>{r.unit_type}</td>
+                      <td className="mono">{r.controller}</td>
+                      <td className="mono">{r.cycle_time}</td>
+                      <td><span className={`pill ${r.status === 'SUCCESS' ? 'pill-ok' : 'pill-err'}`}>{r.status}</span></td>
+                      <td className="mono" style={{ fontSize: '0.76rem' }}>
+                        {r.status === 'SUCCESS' && r.out_dir !== '-' && r.unit_type !== 'DOWNLOAD-ONLY' ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => onOpenReportFolder(r.out_dir.split(/[\\/]/).pop() || '')}
+                          >
+                            {r.out_dir.split(/[\\/]/).pop()}
+                          </button>
+                        ) : (
+                          r.error || r.out_dir
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

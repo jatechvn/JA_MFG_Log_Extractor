@@ -7,6 +7,7 @@ Cho phép:
 - Gõ IP đầy đủ bất kỳ (VD: '172.19.116.174', '172.21.168.241', ...)
 """
 import ipaddress
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 
@@ -167,3 +168,62 @@ def expand_ip(raw_ip: str, ip_prefix: Optional[str] = None) -> str:
             f"Địa chỉ IP không hợp lệ: '{raw_ip}' (sau chuẩn hoá: '{candidate}'). "
             f"Hãy nhập theo sơ đồ (VD: .174, 174), 2 octet cuối (VD: 116.174, 116174) hoặc IP đầy đủ (VD: 172.19.116.174)."
         ) from exc
+
+
+def expand_ip_list(
+    raw_ips: str,
+    ip_prefix: Optional[str] = None,
+    max_hosts: int = 128,
+) -> List[str]:
+    """Chuẩn hóa danh sách & dải IP (VD: '188, 189, 190', '188 ~ 190', '116.188 - 190', '172.19.116.188..190')."""
+    if not raw_ips or not raw_ips.strip():
+        raise ValueError("Địa chỉ IP không được để trống.")
+    if ip_prefix is None:
+        from . import config
+        ip_prefix = config.DEFAULT_IP_PREFIX
+
+    norm = re.sub(r"\s*(?:~|\.\.)\s*", "~", raw_ips.strip())
+    norm = re.sub(r"\s*-\s*", "~", norm)
+    tokens = [t.strip(' "\'\t\r\n') for t in re.split(r"[,;\r\n\s]+", norm) if t.strip(' "\'\t\r\n')]
+    if not tokens:
+        raise ValueError("Địa chỉ IP không được để trống.")
+
+    result: List[str] = []
+    seen = set()
+
+    def _add(ip_str: str) -> None:
+        if ip_str not in seen:
+            seen.add(ip_str)
+            result.append(ip_str)
+
+    for tok in tokens:
+        if "~" in tok:
+            left_raw, right_raw = [p.strip() for p in tok.split("~", 1)]
+            if not left_raw or not right_raw or "~" in right_raw:
+                raise ValueError(f"Dải IP không hợp lệ: '{tok}'")
+            left_ip = expand_ip(left_raw, ip_prefix=ip_prefix)
+            right_stripped = right_raw.lstrip(".")
+            if right_stripped.isdigit() and 1 <= len(right_stripped) <= 3:
+                right_oct = int(right_stripped)
+                if not (1 <= right_oct <= 254):
+                    raise ValueError(f"Dải IP vượt giới hạn 1..254: '{tok}'")
+                right_ip = f"{left_ip.rsplit('.', 1)[0]}.{right_oct}"
+            else:
+                right_ip = expand_ip(right_raw, ip_prefix=ip_prefix)
+
+            l_parts = [int(p) for p in left_ip.split(".")]
+            r_parts = [int(p) for p in right_ip.split(".")]
+            if l_parts[:3] != r_parts[:3]:
+                raise ValueError(f"Dải IP phải cùng /24 subnet: '{tok}'")
+            start_o, end_o = l_parts[3], r_parts[3]
+            if start_o > end_o:
+                start_o, end_o = end_o, start_o
+            base = ".".join(str(p) for p in l_parts[:3])
+            for oct_val in range(start_o, end_o + 1):
+                _add(f"{base}.{oct_val}")
+        else:
+            _add(expand_ip(tok, ip_prefix=ip_prefix))
+
+    if len(result) > max_hosts:
+        raise ValueError(f"Số lượng IP vượt giới hạn tối đa ({max_hosts} trạm/ô).")
+    return result

@@ -183,6 +183,48 @@ def set_clipboard_text(text: str) -> bool:
     return False
 
 
+def open_native_path_dialog(mode: str = "folder", title: str = "Chọn đường dẫn") -> str:
+    """Open native Windows FolderBrowserDialog or OpenFileDialog via PowerShell WinForms."""
+    if sys.platform != "win32":
+        return ""
+    safe_title = title.replace("'", "''")
+    if mode == "csv":
+        ps_script = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$f = New-Object System.Windows.Forms.OpenFileDialog; "
+            f"$f.Title = '{safe_title}'; "
+            "$f.Filter = 'CSV/TXT Files (*.csv;*.txt)|*.csv;*.txt|All Files (*.*)|*.*'; "
+            "if ($f.ShowDialog() -eq 'OK') { Write-Output $f.FileName }"
+        )
+    elif mode == "file":
+        ps_script = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$f = New-Object System.Windows.Forms.OpenFileDialog; "
+            f"$f.Title = '{safe_title}'; "
+            "$f.Filter = 'Log Archives (*.zip;*.tar.gz;*.tgz;*.tar.xz)|*.zip;*.gz;*.tgz;*.xz|All Files (*.*)|*.*'; "
+            "if ($f.ShowDialog() -eq 'OK') { Write-Output $f.FileName }"
+        )
+    else:
+        ps_script = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
+            f"$f.Description = '{safe_title}'; "
+            "$f.ShowNewFolderButton = $true; "
+            "if ($f.ShowDialog() -eq 'OK') { Write-Output $f.SelectedPath }"
+        )
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+        )
+        return proc.stdout.strip()
+    except Exception:
+        return ""
+
+
 def detect_clipboard_ip(clip_text: str, default_prefix: str = "172.19") -> Optional[str]:
     """Nhận diện địa chỉ IP máy test hợp lệ trong Clipboard (full IPv4, viết tắt 2 octet, hoặc .xxx trên sơ đồ).
     Trả về IP đã chuẩn hóa (vd '172.19.116.174') hoặc None nếu nội dung không phải IP.

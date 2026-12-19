@@ -2,28 +2,6 @@
 
 import os
 
-from .extract_p61070 import (
-    P61070_VERSION_FIELDS,
-    _compute_col_widths,
-    _dump_raw_node,
-    _find_matching_step_dirs_desc,
-    _format_status_lines,
-    _format_table_row,
-    _kv,
-    _render_certificates_cli,
-    _render_raw_versions_md_table,
-)
-from .extract_s1h41 import (
-    S1H41_LICENSE_FIELDS,
-    _parse_last_xml_command,
-    _render_controller_chassis,
-    _render_fru_versions_chassis,
-    _render_raw_psu_versions_md_table,
-    _render_sku_and_frus_chassis,
-    _render_storage_and_enclosure_tables,
-    _render_system_info_chassis,
-    _render_two_column_kv_table,
-)
 from .extract_s1h42 import (
     S1H42_ADVANCED_SETTINGS_FIELDS,
     S1H42_ALL_COMMANDS,
@@ -32,8 +10,32 @@ from .extract_s1h42 import (
     prepare_s1h42_data,
     validate_s1h42_target_sn,
 )
-from .extract_s3t80 import S3T80_FRU_SECRETS_FIELDS
 from .log_io import find_step_dir, get_log_package_pn, to_long_path
+from .msa2070_cli_render import (
+    _compute_col_widths,
+    _format_status_lines,
+    _format_table_row,
+    _kv,
+    _render_certificates_cli,
+    _render_controller_chassis,
+    _render_fru_versions_chassis,
+    _render_sku_and_frus_chassis,
+    _render_storage_and_enclosure_tables,
+    _render_system_info_chassis,
+    _render_two_column_kv_table,
+)
+from .msa2070_common import (
+    P61070_VERSION_FIELDS,
+    S1H41_LICENSE_FIELDS,
+    S3T80_FRU_SECRETS_FIELDS,
+    _find_matching_step_dirs_desc,
+    _parse_last_xml_command,
+)
+from .msa2070_raw_render import (
+    _dump_raw_node,
+    _render_raw_psu_versions_md_table,
+    _render_raw_versions_md_table,
+)
 
 S1H48_PART_NUMBER = "S1H48-62001"
 S1H48_CLI_REPORT_NAME = "FW.txt"

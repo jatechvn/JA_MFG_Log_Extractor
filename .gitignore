@@ -60,3 +60,6 @@ backup/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Web Frontend Dependencies
+web/node_modules/

@@ -2,8 +2,8 @@
 CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG MFG (IO, CHASSIS & PSU UNITS)
 ================================================================================
 Tên dự án      : JA_MFG_Log_Extractor
-Tên ứng dụng   : Manufacturing Log Extractor (IO, IOM RPC73/9D57G/6GHWJ/XR0PC, Chassis 2U/2U12/2U24/4U/5U, Fan 5U, PSU 2U/5U & HPE MSA 2070 / JBOD)
-Phiên bản      : 1.8.8
+Tên ứng dụng   : Manufacturing Log Extractor (Web UI & Headless CLI — IO, IOM, Chassis, Fan, PSU & HPE MSA 2070)
+Phiên bản      : 1.9.0
 Ngày phát hành : 2026-12-19
 Bản quyền      : (C) 2026 JA-Tech System / Foxconn CESBG Vietnam
 
@@ -16,32 +16,34 @@ W47DG/7PNTN/F8JVR, Fan 5U 11JVX, PSU 2U DYJW5 & PSU 5U 0R4C4, cùng toàn bộ h
 HPE MSA 2070 / JBOD: P61070-001, P61071-001, P61073-001, P71558-001, S1H41-62001,
 S1H42-62001, S1H44-62001, S1H47-62001, S1H48-62001, S1H54-62001, S1H55-62001, S3T80-62001).
 
-TÍNH NỔI BẬT (v1.8.8):
-1. Hoàn thiện Bộ Controller / IOM HPE MSA 2070 (Chuẩn 7 Lệnh FAIR Rev J):
-   - `P61070-001` (16G FC), `P61071-001` (10/25GbE iSCSI), `P61073-001` (12Gb SAS),
-     `P71558-001` (32G FC): Đều xuất đủ 7 lệnh chuẩn FAIR (`show firmware-bundles`,
-     `show system`, `show license`, `show fru detail`, `show fru secrets detail`,
-     `show configuration` đầy đủ Controller A & B + Midplane + PSU + Slots + Ports,
-     và `show certificates` A & B sau reset cuối), kèm xác thực chéo SN theo `RAID_IOM`.
-2. Lọc Log Thông minh, Đọc Trạng thái Trong `.zip` & Tải Gói Gốc (`--download-only`):
-   - Mặc định ưu tiên công đoạn `rbod_fin2` / `jbod_cto` và kết quả `PASS` mới nhất
-     (hỗ trợ cấu hình `log_filter` trong `config.json` và cờ `--stage`, `--status`,
-     `--all-logs`, phím `S` hiện gói ẩn, cột `Công đoạn`).
-   - Tự động kiểm tra `PASS`/`FAIL`/`RUN` trực tiếp bên trong file `.zip` từ xa trên cả
-     Linux (`unzip -p` / python) và Windows (`ZipFile` read-only) mà không cần tải cả archive.
-   - Tối ưu Selective Fast Fetch theo công đoạn và khử trùng `--batch-dir` theo SN.
-3. Quét Đa Trạm Tự Động (`--fleet-scan` / Menu `[8]`) & `BridgeSessionPool`:
-   - Tự động dò tìm SN trên nhiều trạm test (toàn Line 1–3, theo Line hoặc dải IP) qua
-     `module/fleet_scanner.py` và `BridgeSessionPool` thread-safe (tối đa 4 kênh/SSH).
-4. Mở rộng Bộ Kiểm Thử Tự Động Toàn Diện (145/145 Unit Tests Pass):
-   - Bổ sung 35 unit tests mới (`test_p71558_reports.py`, `test_p61071_reports.py`,
-     `test_p61073_reports.py`, `test_remote_log_filter.py`, `test_package_b_features.py`,
-     `test_fleet_scanner.py`), nâng tổng số lên 145 tests vượt qua 100%.
+TÍNH NỔI BẬT (v1.9.0):
+1. Giao diện Web UI Hiện đại Mặc định (React 18 + Vite 5 + TypeScript) & Web Backend Stdlib:
+   - Nhấp đúp `Chay_Tool_Log.bat` hoặc chạy `extract_mfg_logs.py` (không cần cờ) sẽ mở Web UI
+     tại cổng 8765 (`0.0.0.0:8765` chia sẻ LAN kèm bảo vệ Admin `FT`/`123`, hoặc `--local-only`).
+   - Hỗ trợ đa ngôn ngữ `VI / EN / ZH`, Light/Dark theme, chế độ hiệu năng `lite`, `Ctrl+K`
+     Command Palette, bản đồ trạm tương tác (`Click`, `Ctrl+Click`, `Shift+Click`), nhiều hàng
+     IP–SN (`+`/`-`) và bộ phân tích dải IP/SN (`188 ~ 190`, `1VAD4YB005 ~ 008`).
+   - Backend 0 dependency (`module/web_server.py`, `module/web_jobs.py`, `module/web_auth.py`,
+     `module/web_handlers_*`) chạy mượt bằng SSE streaming tiến độ thời gian thực, hỗ trợ Hủy job,
+     chặn path traversal, che mật khẩu trong `/api/system/config` và chặn `403` Explorer/Clipboard
+     khi truy cập từ máy LAN khác.
+2. Tái Cấu trúc Kiến trúc Module Phẳng & Tối ưu AI Navigation (`docs/FEATURE_MAP.md`):
+   - Phá bỏ vòng import chéo 10 module MSA 2070 qua `msa2070_common`, `msa2070_cli_render`,
+     `msa2070_raw_render`; tách `parser_registry`, `remote_workflow`, `batch_workflow`,
+     `fleet_engine`, `remote_commands`, `log_table_format`, `extract_chassis_5u_f8jvr`.
+   - Gỡ bỏ `module/cli_ui.py` cũ (`1,156` LOC), rút gọn `extract_mfg_logs.py` xuống `319` LOC
+     nhưng bảo toàn 100% cờ Headless CLI.
+   - Đóng gói hoàn chỉnh `web/dist/` kèm bổ sung 2 gói stdlib `http/` & `html/` cho `python_runtime`.
+3. Bộ Kiểm Thử Toàn Diện (158/158 Unit Tests Pass):
+   - Bổ sung `tests/test_parser_registry.py` (5), `tests/test_range_parsing.py` (6),
+     `tests/test_web_api.py` (8), đạt 158/158 tests OK + `vite build` sạch.
+4. Kế thừa Trọn vẹn Hệ sinh thái Thiết bị, Lọc Thông minh & Fleet Scan (v1.8.8):
+   - Đầy đủ bộ 4 Controller HPE MSA, lọc `rbod_fin2`/`jbod_cto` + `PASS`, đọc `.zip` từ xa,
+     `--fleet-scan`, Selective Fast Fetch, phân tích Cycle Time và đối soát Golden Sample.
 
 CÔNG NGHỆ SỬ DỤNG:
-- Ngôn ngữ: Python 3.10+ (Tích hợp sẵn `paramiko` và thư viện chuẩn `xml` trong `python_runtime` Portable).
-- Giao diện CLI: ANSI Escape Sequences, Windows Console Virtual Terminal Processing, WinForms Dialogs.
+- Backend: Python 3.10+ stdlib (`http.server`, `ThreadingHTTPServer`, SSE, PBKDF2-HMAC-SHA256) + `paramiko`.
+- Frontend: React 18, TypeScript, Vite 5 (0 thư viện UI nặng, bundle gzip ~66 KB).
 - Kết nối từ xa: Paramiko SSH / SFTP, Indirect Jump-Host Bridge (`BridgeSessionPool`, `direct-tcpip` & WinRM TCP Proxy).
-- Xử lý nén & đa luồng: zipfile, tarfile, lzma, bz2, threading, queue, hashlib, difflib, json, csv, xml.etree.
-- Đóng gói: Portable ZIP Package & Ready-to-run Windows Portable Bundle.
+- Đóng gói: Portable ZIP Package tích hợp sẵn `web/dist/` & `python_runtime` Portable.
 ================================================================================

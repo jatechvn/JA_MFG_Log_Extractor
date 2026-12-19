@@ -476,6 +476,127 @@
 - **Phạm vi chưa xác minh**:
   - Chưa chạy live SSH/WinRM bridge đa trạm tới Line 1–3 thật, chưa chạy Linux shell precompress trên host Linux thật và chưa đóng gói lại `build.bat` / `dist/`.
 
+## 2026-12-19 — Đợt 0 & Đợt 1: Tối ưu điều hướng AI & Tái cấu trúc module phẳng sẵn sàng cho Web Backend
+
+- **Đợt 0 (Baseline & AI Navigation)**:
+  - Ghi nhận baseline trên commit `a16e845` (145/145 unit tests OK, `HELP_SHA256 = 8599cda83d968c362297f360c6117afc7e3f5b7e8ce018e7a2a2bbacf4e79085`).
+  - Tạo [docs/FEATURE_MAP.md](FEATURE_MAP.md) (bảng định tuyến Read-First) và bổ sung pointer đọc trước trong [AGENTS.md](../AGENTS.md).
+  - Chuẩn hóa đường dẫn tương đối trong [tests/README.md](../tests/README.md), cập nhật [docs/AI_CONTEXT.md](AI_CONTEXT.md) và [module/README.md](../module/README.md).
+- **Đợt 1 (Tách module phẳng trong `module/`, giữ 100% tương thích `build.bat` & byte output)**:
+  - **MSA 2070 (phá vòng import chéo 10 file)**: tạo `module/msa2070_common.py`, `module/msa2070_cli_render.py`, `module/msa2070_raw_render.py`; rút gọn `module/extract_p61070.py` (847 → ~250 LOC), `module/extract_s1h41.py` (1,043 → ~240 LOC), `module/extract_s3t80.py` (526 → ~215 LOC) và chuyển import của 7 module MSA còn lại (`P61071`, `P61073`, `P71558`, `S1H42`, `S1H44`, `S1H47`, `S1H48`).
+  - **Dell 5U**: tách phần `F8JVR` sang `module/extract_chassis_5u_f8jvr.py` (438 LOC), rút gọn `module/extract_chassis_5u.py` (896 → 488 LOC) và re-export đầy đủ.
+  - **Remote / Log Finder / Fleet**: tách `module/remote_commands.py`, `module/log_table_format.py`, `module/fleet_engine.py` (thêm callback `on_progress` và `cancel_event` sẵn sàng cho SSE Web); rút gọn `module/remote_fetcher.py` (952 → 593 LOC), `module/log_finder.py` (814 → 621 LOC), `module/fleet_scanner.py` (924 → 530 LOC) và thêm `execute_fleet_hits()` không chứa `input()`.
+  - **Parser Registry & Workflows**: tạo `module/parser_registry.py` (`SUPPORTED_PN_CATALOG`, `infer_unit_type_from_context()`, `dispatch_single_unit()`), `module/remote_workflow.py` (`resolve_remote_filter_config()`, `search_remote_runs()`, `execute_remote_entries()`), `module/batch_workflow.py` (tích hợp callback `on_progress` & `cancel_event`); rút gọn `module/extraction_workflows.py` (1,484 → ~210 LOC) và `extract_mfg_logs.py` (951 → 693 LOC).
+  - Thêm bộ unit test [tests/test_parser_registry.py](../tests/test_parser_registry.py) (5 tests kiểm catalog PN, thứ tự ưu tiên phân loại, filter config, resolve target SN và import độc lập 10 module MSA 2070).
+- **Kết quả kiểm chứng**:
+  - `python -B -m py_compile ...` → `PY_COMPILE_OK`.
+  - `extract_mfg_logs.py --help` → `HELP_SHA256 = 8599cda83d968c362297f360c6117afc7e3f5b7e8ce018e7a2a2bbacf4e79085` (khớp 100% baseline).
+  - `git diff --check` → `DIFF_CHECK_EXIT = 0`.
+  - `project-ai-optimizer` audit: tăng từ **`85.38`** → **`95.7 / 100`** (`documentation`: `36.0 → 45.0`, `size_hints`: `19.38 → 20.7`). Chỉ còn duy nhất `module/cli_ui.py` (1,156 LOC) > 700 LOC (sẽ gỡ bỏ ở Đợt 4 sau khi xong Web UI).
+  - Chưa chạy live SSH/WinRM bridge và chưa đóng gói lại `build.bat` / `dist/`.
+
+## 2026-12-19 — Đợt 2 & Đợt 3: Python Web Backend (stdlib HTTP + SSE) & React/Vite Web Frontend
+
+- **Đợt 2 (Zero-dependency Python Web Backend, giữ phẳng trong `module/`)**:
+  - Chuyển `open_native_path_dialog()` sang `module/smart_actions.py` và bổ sung `compare_with_golden_sample_structured()` trong `module/reporting.py` để Web UI hiển thị diff có cấu trúc (`+`/`-`/`@@`, SHA-256).
+  - Thêm 5 module stdlib (0 dependency mới, chạy được trên cả Python hệ thống lẫn runtime nhúng): `module/web_jobs.py` (background jobs + SSE pub/sub + cancel), `module/web_handlers_system.py` (health, stations, catalog, masked `config.json` giữ mật khẩu cũ khi để trống, history, native dialog & clipboard chặn 403 ở `--lan`), `module/web_handlers_reports.py` (tree/read `reports/` có chặn path traversal & giới hạn 5 MB, Explorer chặn 403 ở `--lan`, Golden Sample Diff), `module/web_handlers_work.py` (local, batch, cycle-time, remote search/extract, fleet scan/extract qua SSE), `module/web_server.py` (`ThreadingHTTPServer` + SSE + static SPA server cho `web/dist/`).
+  - Gắn cờ `--web`, `--port`, `--lan`, `--no-browser` vào `extract_mfg_logs.py` (hiện `707` dòng; sẽ thu gọn ở Đợt 4 khi gỡ `module/cli_ui.py`).
+  - Thêm [tests/test_web_api.py](../tests/test_web_api.py) (7 integration tests).
+- **Đợt 3 (Web Frontend React 18 + Vite 5 + TypeScript trong `web/`)**:
+  - Tạo giao diện tham khảo `JA_SYSATR_Upload` với theme Light/Dark, chế độ hiệu năng `data-perf="lite"`, đa ngôn ngữ `VI/EN/ZH`, `Ctrl+K` Command Palette, 0 thư viện UI nặng: `HeaderBar`, `StationMapGrid`, `RemoteTab`, `FleetTab`, `LocalBatchTab`, `ReportsTab`, `CycleTimeTab`, `SettingsModal` (sửa `config.json` ẩn mật khẩu, lịch sử đúng cấu trúc `recent_ips`/`recent_sns`, tra cứu PN Catalog), `CommandPaletteModal`, `Icons`.
+  - Bổ sung `web/src/ui/README.md` và cập nhật `docs/FEATURE_MAP.md`, `docs/AI_CONTEXT.md`, `module/README.md`, `tests/README.md`.
+- **Kết quả kiểm chứng đã chạy**:
+  - `Set-Location web; npm run build` (`tsc --noEmit && vite build`) → PASS trong `366ms` (`dist/index.html` 0.42 KB, `dist/assets/*.css` 13.33 KB / gzip 3.38 KB, `dist/assets/*.js` 211.52 KB / gzip 62.46 KB).
+  - `python -B -m py_compile extract_mfg_logs.py module/*.py` → `PY_COMPILE_OK`.
+  - `python -B -m unittest discover -s tests` → **`Ran 157 tests in 31.587s — OK`** (`150` test cũ + `7` trong `tests/test_web_api.py`).
+  - Live server smoke test (`python -B extract_mfg_logs.py --web --no-browser --port 8791`) → `SMOKE_TEST_OK` (`/` + bundle JS/CSS + 6 API `/api/health`, `/api/system/stations`, `/api/system/catalog`, `/api/system/config`, `/api/system/history`, `/api/reports` đều HTTP 200; xác nhận mật khẩu bị che rỗng và `history` đúng dạng dict).
+- **Phạm vi chưa xác minh**:
+  - Chưa chạy kiểm tra trực quan trên trình duyệt thực tế (desktop browser UI/UX), chưa chạy live SSH/WinRM bridge qua Web UI, chưa gỡ bỏ `module/cli_ui.py` và chưa đóng gói lại `build.bat` / `Chay_Tool_Log.bat` / `dist/` (dành cho Đợt 4).
+
+## 2026-12-19 — Header 1 hàng co icon & bung hover + Tô màu Log kiểu VS Code + Sửa `Chay_Tool_Log.bat`
+
+- **Header 1 hàng cố định & co icon dần (giống `JA_SYSATR_Upload`, 100% CSS thuần)**:
+  - [HeaderBar.tsx](../web/src/ui/HeaderBar.tsx) & [chrome.css](../web/src/styles/chrome.css): tách nút pill **`LAN • <host:port>`** xuống dòng 2 trong `.brand-expand-label` (giảm `.brand-group` từ `431px` → `238px`), khóa `.top-header-inner` 1 hàng `flex-wrap: nowrap`, thêm 3 tầng co icon & bung mượt khi hover/focus (`<=1340px` co nhãn actions, `<=1120px` co brand + tab không active và ẩn `.nav-pill-indicator` nổi, `<=780px` co cả tab active).
+- **Bộ tô màu cú pháp Log kiểu VS Code (`0` dependency, chỉ `+2.2 KB` gzip)**:
+  - Thêm [web/src/utils/logHighlighter.ts](../web/src/utils/logHighlighter.ts) (an toàn React text, không dùng `dangerouslySetInnerHTML`): hỗ trợ Log/FW/VPD/Hex-dump (offset tím, byte hex cyan, làm mờ `ff`, ASCII vàng), Markdown/YAML, JSON, CSV và highlight từ khóa lọc kiểu `Ctrl+F`.
+  - Cập nhật [tokens.css](../web/src/styles/tokens.css) (bộ biến màu VS Code Light+ / Dark+, cột số dòng `user-select: none` để copy không dính số dòng), [ReportsTab.tsx](../web/src/ui/ReportsTab.tsx) (nút `Color`/`Plain`, `Wrap`, bảo vệ file `>5,000` dòng bằng chunk `3,000` dòng + nút xem thêm/tất cả) và [translations.ts](../web/src/i18n/translations.ts).
+- **Sửa [Chay_Tool_Log.bat](../Chay_Tool_Log.bat)**:
+  - Sửa cấu trúc `if` (bỏ `else` lồng nhau gây rỗng `PY_EXE` trong `cmd.exe`), kiểm tra `Lib\http\server.py` trước khi chọn `dist\python_runtime`, thêm cờ `-B` và truyền `--web` mặc định khi chạy không tham số.
+- **Kết quả kiểm chứng**:
+  - `Set-Location web; npm run build` → PASS (`361ms`, CSS gzip `4.53 KB`, JS gzip `70.11 KB`).
+  - `cmd /c Chay_Tool_Log.bat --help` → `EXIT=0`, in đủ help flags, không pause, không lỗi thiếu `http`.
+  - `python -B -m unittest tests.test_web_api -v` → **`12/12 OK`**.
+  - Kiểm chứng trực tiếp trên Chrome port `9222`:
+    - `1920px`: `hdrH=57px`, `brandW=238px`, `navW=611px`, `actW=307px`, `sameRow=true`.
+    - `1000px`: `hdrH=57px`, `brandW=34px`, `tabWidths=[131,33,33,33,33]`, `actW=180px`, `overflow=false`.
+    - `720px`: `hdrH=57px`, `brandW=34px`, `tabWidths=[33,33,33,33,33]`, `actW=180px`, `overflow=false`.
+    - Tab **Báo cáo & Diff** (`FW_1VAD4ZB004.txt`): `564` dòng số, `syn-cmd=45`, `syn-key=290`, `syn-num=14`, `syn-meta=16`, `syn-ok=41`, `syn-warn=50`; lọc `'OK'` còn `33` dòng (giữ số dòng gốc `5`), `34` span `.syn-match`.
+
+## 2026-12-19 — Phân quyền Admin (`FT`/`123`) & Public LAN (`0.0.0.0:8765`) + Logo Web
+
+- **Favicon & logo header**: copy `assets/logo.png` → `web/public/logo.png`, thêm `<link rel="icon">` / `apple-touch-icon` trong [web/index.html](../web/index.html) và hiển thị trên [HeaderBar.tsx](../web/src/ui/HeaderBar.tsx).
+- **Cấu hình `web_admin` & Auth stdlib**:
+  - Thêm mục `web_admin` (`username: "FT"`, `password: "123"`, `public_lan: true`, `port: 8765`) vào [module/local_config.py](../module/local_config.py), [module/config.py](../module/config.py), [config_sample.json](../config_sample.json).
+  - Thêm [module/web_auth.py](../module/web_auth.py) (0 dependency): `hash_admin_password()`/`verify_admin_password()` (PBKDF2-HMAC-SHA256 120k vòng khi đổi mật khẩu, vẫn hỗ trợ giá trị mặc định/chỉnh tay), `AdminSessionManager` (session cookie `HttpOnly; SameSite=Lax`, TTL 12h, rate limit 10 lần sai/60s), `is_loopback_ip()`, `detect_lan_ipv4_addresses()`.
+  - Cập nhật [module/web_handlers_system.py](../module/web_handlers_system.py) và [module/web_server.py](../module/web_server.py):
+    - Thêm `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/logout`.
+    - Chặn **`401`** trên `GET/PUT /api/system/config` khi chưa đăng nhập Admin; che rỗng cả `web_admin.password` (`has_password=true`).
+    - Mặc định Public LAN (`0.0.0.0:8765`, thêm cờ `--local-only` nếu chỉ muốn bind `127.0.0.1`), tự áp dụng `lan_mode=true` (chặn `403` Explorer/Clipboard/Browse) cho mọi kết nối không phải loopback.
+- **Giao diện Admin & LAN**:
+  - [HeaderBar.tsx](../web/src/ui/HeaderBar.tsx): hiển thị badge **`LAN • 172.21.175.48:8765`** bấm để copy nhanh, hiển thị badge Admin + nút Đăng xuất khi đang đăng nhập.
+  - [SettingsModal.tsx](../web/src/ui/SettingsModal.tsx): tab **History** và **PN Catalog** vẫn dùng trực tiếp; tab **Config** hiện form đăng nhập Admin khi chưa xác thực, sau khi đăng nhập mở thêm mục **Web Server & Admin Auth** (`username`, đổi mật khẩu, bật/tắt `public_lan`, copy LAN URL).
+- **Kết quả kiểm chứng**:
+  - `Set-Location web; npm run build` → PASS (`381ms`, JS gzip `67.91 KB`).
+  - `python -B -m py_compile extract_mfg_logs.py module/*.py` → `PY_COMPILE_OK`.
+  - `python -B -m unittest tests.test_web_api -v` → **`12/12 OK`** (trước khi cập nhật assert `public_lan=None` ở test entrypoint, toàn bộ `discover -s tests` đạt `166/167`).
+  - Server nền `0.0.0.0:8765` (task-532): `127.0.0.1` xem `/api/health` (`public_lan=True, client_is_local=True, lan_mode=False`), `/api/system/config` chưa login → **`401`**; truy cập qua IP LAN `172.21.175.48:8765` → `client_is_local=False, lan_mode=True` và `POST /api/reports/open-explorer` → **`403`**.
+  - Kiểm chứng trực tiếp trên tab Chrome port `9222`: badge `LAN • 172.21.175.48:8765`, form đăng nhập Admin, đăng nhập `FT`/`123` mở đủ cấu hình không lộ mật khẩu, đăng xuất khóa lại form.
+- **Chưa kiểm chứng**: truy cập thực tế từ máy thứ 2 trong cùng dải LAN (tùy rule Windows Firewall inbound TCP `8765` trên máy host).
+
+## 2026-12-19 — Nhiều hàng IP–SN (`+`/`-`) & Bộ phân tích danh sách/dải IP, SN trên Web UI
+
+- **Bộ phân tích IP/SN (Backend)**:
+  - [module/ip_utils.py](../module/ip_utils.py): thêm `expand_ip_list()` hỗ trợ đơn lẻ (`.188`, `188`, `116.188`, `116188`, full IPv4), danh sách (`188, 189, 190`), dải (`188 ~ 190`, `188 - 190`, `116.188..190`, tự đảo dải ngược, chặn khác `/24` và giới hạn `128` host/ô).
+  - [module/fleet_engine.py](../module/fleet_engine.py): hỗ trợ thêm toán tử `~` và `..` trong `_expand_ip_range_token()` / `resolve_fleet_target_ips()`.
+  - [module/log_finder.py](../module/log_finder.py): nâng cấp `parse_sn_list()` + `_expand_sn_range()` hỗ trợ `,`/`;`/xuống dòng/khoảng trắng và dải `~`/`..`/` - ` (giữ nguyên dấu `-` dính liền như `P61070-001`), tự mở rộng Decimal/Hex/Alpha/Base-36 và rút gọn vế phải (giới hạn `200` SN/dải).
+- **Web Backend API đa trạm**:
+  - [module/web_handlers_work.py](../module/web_handlers_work.py) & [module/web_server.py](../module/web_server.py): thêm `POST /api/remote/batch-search` (async SSE `202`, gộp host trùng để không mở SSH lặp, dùng `BridgeSessionPool` + `ThreadPoolExecutor`, 1 host lỗi không chặn host khác) và mở rộng `POST /api/remote/extract` hỗ trợ `host_selections[]` (giữ tương thích ngược đơn host).
+- **Web Frontend**:
+  - Thêm [web/src/utils/rangeParser.ts](../web/src/utils/rangeParser.ts) preview trực tiếp số lượng IP/SN và tô sáng trạm tức thì.
+  - Cập nhật [RemoteTab.tsx](../web/src/ui/RemoteTab.tsx), [StationMapGrid.tsx](../web/src/ui/StationMapGrid.tsx), [App.tsx](../web/src/App.tsx), [Icons.tsx](../web/src/ui/Icons.tsx), [api.ts](../web/src/services/api.ts), [translations.ts](../web/src/i18n/translations.ts), [chrome.css](../web/src/styles/chrome.css): nút `+`/`-` thêm/xóa hàng IP–SN, active row viền xanh, tương tác bản đồ trạm (`Click` chọn, `Ctrl+Click` nối thêm `,`, `Shift+Click` tạo dải `~`), kết quả gom theo từng **Host** kèm chọn nhiều trạm trích xuất/tải raw 1 lượt.
+- **Kết quả kiểm chứng**:
+  - `Set-Location web; npm run build` → PASS trong `407ms` (JS gzip `65.96 KB`, CSS gzip `3.61 KB`).
+  - `python -B -m py_compile extract_mfg_logs.py module/*.py` → `PY_COMPILE_OK`.
+  - `python -B -m unittest tests.test_range_parsing tests.test_web_api -v` → **`15/15 OK`** (lần chạy `discover -s tests` trước khi sửa tham số mock `_MultiHostFakeSsh.find_matching_entries` đạt `164/165`). Đã dọn `reports/Cycle_Time_Summary.csv` sinh bởi test tạm trước khi cô lập `output_dir`/`HISTORY_FILE`.
+  - Khởi động lại server `127.0.0.1:8765` (daemon nền mới, `/api/remote/batch-search` trả `400` đúng validation) và kiểm chứng trực tiếp trên tab Chrome port `9222`: nút `+` tạo hàng `#2`, `188 ~ 190` → `3 IP: .188, .189, .190`, `1VAD4YB005 ~ 008` → `4 SN`, `174` → `.174` (active), `SAFVN26468368EA ~ EC` → `3 SN`, bản đồ trạm sáng đúng `.174` (active) và `.188, .189, .190` (other).
+- **Chưa kiểm chứng**: live SSH/WinRM bridge thật trên các trạm `.188–.190` / `.174`.
+
+## 2026-12-19 — Đợt 4: Gỡ `module/cli_ui.py`, Web UI mặc định + Headless CLI mỏng & Kiểm thử gói ZIP staging cô lập
+
+- **Thu gọn kiến trúc**:
+  - Chuyển `print_batch_summary_table()` sang [module/log_table_format.py](../module/log_table_format.py) và gỡ bỏ hoàn toàn `module/cli_ui.py` (`1,112` LOC).
+  - Rút gọn [extract_mfg_logs.py](../extract_mfg_logs.py) từ `707` → **`316` LOC**: giữ nguyên toàn bộ cờ Headless CLI và 29 thuộc tính `app.*` phục vụ bộ test (gồm `safe_input` giải quyết động để giữ mock `patch.object(app, "safe_input")`); khi chạy không truyền cờ hành động CLI (hoặc truyền `--web`) sẽ mở thẳng giao diện Web.
+- **Launcher & Packaging**:
+  - Cập nhật [Chay_Tool_Log.bat](../Chay_Tool_Log.bat): Double-click mở Web UI mặc định (chỉ `pause` khi `EXIT_CODE != 0`); chạy cờ Headless CLI luôn thoát ngay không pause.
+  - Cập nhật [build.bat](../build.bat) (KHÔNG chạy trên live checkout): kiểm tra sẵn `web\dist\index.html`, tự bổ sung 2 gói stdlib `http/` và `html/` (từ Python 3.13.13 hệ thống) nếu `python_runtime\Lib` thiếu, và copy `web\dist\*` vào gói phát hành.
+- **Cập nhật tài liệu & audit**:
+  - Gỡ tham chiếu `module/cli_ui.py` trong [docs/FEATURE_MAP.md](FEATURE_MAP.md), [docs/AI_CONTEXT.md](AI_CONTEXT.md), [module/README.md](../module/README.md).
+  - Thêm `test_default_entrypoint_launches_web_mode` vào [tests/test_web_api.py](../tests/test_web_api.py).
+  - `project-ai-optimizer` audit: tổng các pillar = **`96.13 / 100`** (`documentation: 45.0`, `size_hints: 21.13`, `test_discovery: 10`, `directory_guides: 10.0` [3/3], `map_paths: 10.0`), **`0`** file production > 700 LOC, không còn `STALE_MAP_PATH` cho `module/cli_ui.py`.
+- **Phát hiện quan trọng trên runtime nhúng (`dist/python_runtime`)**:
+  - `dist/python_runtime/Lib` (CPython 3.13.13 `01104ce`) thiếu 2 gói stdlib `http/` (`221 KB`) và `html/` (`105 KB`) cần cho `http.server`. `dist/` gốc **không bị chạm tới**; bản sửa đã được tích hợp vào `build.bat` và đã kiểm chứng trong staging cô lập.
+- **Kiểm thử gói ZIP staging cô lập (`verify_20261219_dot4_web_pkg/`, đã dọn sạch sau khi chạy)**:
+  - `candidate.zip`: `27,972,762` B (~`+69 KB` so với v1.8.8 `27,903,082` B).
+  - `CHECK_A_EMBEDDED_HELP_OK` (`python_runtime\python.exe -B extract_mfg_logs.py --help`).
+  - `CHECK_B_BAT_HELP_OK` (`Chay_Tool_Log.bat --help`, không treo pause).
+  - `CHECK_C_EMBEDDED_DEFAULT_WEB_OK` (chế độ Web mặc định KHÔNG cần cờ `--web` trên runtime nhúng phục vụ `/`, `/assets/index-*.js/.css` và 6 API HTTP 200, che rỗng mật khẩu).
+  - `CHECK_D` (`--generate-csv-template` exit 0, ghi đúng `mau_danh_sach_log.csv` tại `get_script_dir()` của bản bung).
+- **Kết quả kiểm thử nguồn**:
+  - `python -B -m py_compile extract_mfg_logs.py module/*.py` → `PY_COMPILE_OK`.
+  - `python -B -m unittest tests.test_web_api -v` → `8/8 OK`; `python -B -m unittest discover -s tests` → `158/158 OK`.
+- **Phạm vi chưa thực hiện / chờ phát hành**:
+  - Chưa chạy `build.bat` trên `dist/` gốc để phát hành phiên bản mới; chưa kiểm thử live SSH/WinRM bridge đa trạm qua Web UI.
+
 ## Release v1.8.8 — 2026-12-19
 
 - **Phát hành v1.8.8 hoàn thiện 4 Controller HPE MSA (`P61070`, `P61071`, `P61073`, `P71558`), Lọc Log Thông minh & Quét Đa Trạm (`--fleet-scan`)**:
@@ -483,3 +604,11 @@
 - **Bộ Kiểm Thử Toàn Diện**: 145 unit tests đạt 100% pass (bổ sung 35 tests mới), bytecode compileall sạch, CLI help smoke test pass.
 - **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.8.8_Windows_x64.zip`, cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập vượt qua hoàn toàn.
 - **Tài liệu & Đồng bộ**: Đồng bộ `v1.8.8` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình `config.json` và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.
+
+## Release v1.9.0 — 2026-12-19
+
+- **Phát hành v1.9.0 với Giao diện Web UI Mặc định (`web/`), Python Web Backend Stdlib (`module/web_*.py`) & Tái cấu trúc Module Phẳng**:
+  - Đóng gói trọn bộ **Đợt 0–4**: tái cấu trúc module phẳng (phá vòng import chéo MSA 2070, tách `parser_registry`, `remote_workflow`, `batch_workflow`, `fleet_engine`, `remote_commands`, `log_table_format`, `extract_chassis_5u_f8jvr`), gỡ bỏ `module/cli_ui.py`, bổ sung Web Backend stdlib (SSE, Admin Auth `FT`/`123`, Public LAN `0.0.0.0:8765`), Web Frontend React 18 + Vite 5 + TypeScript, nhiều hàng IP–SN & bộ phân tích dải IP/SN.
+- **Bộ Kiểm Thử Toàn Diện**: 158 unit tests đạt 100% pass, `npm run build` (`web/`) sạch, `compileall` sạch, CLI help smoke test pass.
+- **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.9.0_Windows_x64.zip` (tích hợp `web/dist/` và stdlib `http/` + `html/` cho `python_runtime`), cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập vượt qua hoàn toàn.
+- **Tài liệu & Đồng bộ**: Đồng bộ `v1.9.0` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình `config.json` và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.

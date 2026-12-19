@@ -2,15 +2,6 @@
 
 import os
 
-from .extract_p61070 import (
-    _dump_raw_node,
-    _find_matching_step_dirs_desc,
-)
-from .extract_s1h41 import (
-    _parse_last_xml_command,
-    _render_raw_psu_versions_md_table,
-)
-from .extract_p61070 import _render_raw_versions_md_table
 from .extract_s1h48 import (
     S1H48_ADVANCED_SETTINGS_FIELDS,
     S1H48_ALL_COMMANDS,
@@ -21,6 +12,15 @@ from .extract_s1h48 import (
     validate_s1h48_target_sn,
 )
 from .log_io import find_step_dir, get_log_package_pn, to_long_path
+from .msa2070_common import (
+    _find_matching_step_dirs_desc,
+    _parse_last_xml_command,
+)
+from .msa2070_raw_render import (
+    _dump_raw_node,
+    _render_raw_psu_versions_md_table,
+    _render_raw_versions_md_table,
+)
 
 S1H47_PART_NUMBER = "S1H47-62001"
 S1H47_CLI_REPORT_NAME = "FW.txt"

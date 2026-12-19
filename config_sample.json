@@ -36,5 +36,11 @@
     "default_status": "PASS",
     "auto_pick_latest": true,
     "fallback_if_no_match": true
+  },
+  "web_admin": {
+    "username": "FT",
+    "password": "123",
+    "public_lan": true,
+    "port": 8765
   }
 }

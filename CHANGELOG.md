@@ -7,6 +7,33 @@ và tuân thủ chuẩn [Semantic Versioning](https://semver.org/lang/vi/).
 
 ---
 
+## [v1.9.0] - 2026-12-19
+
+### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)
+- **Giao diện Web UI Mặc định (`web/`) & Python Web Backend Stdlib (0 Dependency)**:
+  - Xây dựng giao diện React 18 + Vite 5 + TypeScript (`web/`) với 5 phân hệ (**Remote**, **Fleet**, **Local/Batch**, **Reports**, **Cycle Time**), Light/Dark theme, chế độ hiệu năng `lite`, đa ngôn ngữ `VI/EN/ZH`, `Ctrl+K` Command Palette, header 1 hàng cố định co icon mượt khi thu hẹp và bản đồ trạm tương tác.
+  - Bổ sung bộ tô màu cú pháp log kiểu VS Code (`logHighlighter.ts`, 0 dependency) trong **Reports** hỗ trợ Log/FW/VPD/Hex-dump, Markdown/YAML, JSON, CSV và highlight từ khóa lọc `Ctrl+F` với cột số dòng không dính khi copy.
+  - Xây dựng Web Backend stdlib ([module/web_server.py](module/web_server.py), [module/web_jobs.py](module/web_jobs.py), [module/web_auth.py](module/web_auth.py), [module/web_handlers_system.py](module/web_handlers_system.py), [module/web_handlers_reports.py](module/web_handlers_reports.py), [module/web_handlers_work.py](module/web_handlers_work.py)) hỗ trợ SSE streaming tiến độ thời gian thực, phân quyền Admin (`FT`/`123`, PBKDF2-HMAC-SHA256), Public LAN (`0.0.0.0:8765`, cờ `--local-only`) và tự động chặn `403` Explorer/Clipboard/Browse ở `lan_mode`.
+  - Chế độ mặc định khi mở [Chay_Tool_Log.bat](Chay_Tool_Log.bat) (tự kiểm tra `Lib\http\server.py`, truyền `--web` mặc định và `-B`) hoặc `extract_mfg_logs.py` (không cờ) là khởi chạy Web UI; toàn bộ cờ Headless CLI vẫn được bảo toàn 100%.
+- **Nhiều hàng IP–SN (`+`/`-`) & Bộ phân tích danh sách/dải IP, SN**:
+  - Thêm `expand_ip_list()` ([module/ip_utils.py](module/ip_utils.py)), nâng cấp `parse_sn_list()` ([module/log_finder.py](module/log_finder.py)), [web/src/utils/rangeParser.ts](web/src/utils/rangeParser.ts) và endpoint `POST /api/remote/batch-search` hỗ trợ cú pháp `,`, `;`, `~`, `..`, ` - ` cùng tương tác bản đồ trạm (`Click`/`Ctrl+Click`/`Shift+Click`).
+
+### 🏗 Kiến trúc & Tái cấu trúc (Architecture & Refactoring)
+- **Tái cấu trúc Module Phẳng & Gỡ bỏ `module/cli_ui.py`**:
+  - Phá vòng import chéo 10 module MSA 2070 qua `msa2070_common.py`, `msa2070_cli_render.py`, `msa2070_raw_render.py`.
+  - Tách `parser_registry.py`, `remote_workflow.py`, `batch_workflow.py`, `fleet_engine.py`, `remote_commands.py`, `log_table_format.py`, `extract_chassis_5u_f8jvr.py`; rút gọn `extract_mfg_logs.py` còn `319` LOC và gỡ bỏ hoàn toàn `module/cli_ui.py`.
+  - Tạo [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md) và cập nhật [build.bat](build.bat) tự đóng gói `web/dist/` kèm bổ sung stdlib `http/` và `html/` cho `python_runtime`.
+
+### 🧪 Kiểm thử Tự động & Chất lượng (Testing & Quality)
+- **Mở rộng Bộ Kiểm Thử (158 Unit Tests Pass + Vite Build)**:
+  - Bổ sung [tests/test_parser_registry.py](tests/test_parser_registry.py) (5), [tests/test_range_parsing.py](tests/test_range_parsing.py) (6), [tests/test_web_api.py](tests/test_web_api.py) (8).
+  - Toàn bộ 158 unit tests đạt 100% OK, `vite build` sạch.
+
+### 📦 Phát hành
+- Đồng bộ phiên bản `v1.9.0` trên toàn bộ mã nguồn, launcher, tài liệu hướng dẫn và bản đóng gói phát hành `dist/`.
+
+---
+
 ## [v1.8.8] - 2026-12-19
 
 ### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)

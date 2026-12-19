@@ -5,25 +5,23 @@ import copy
 import os
 import re
 
-from .extract_p61070 import (
-    _dump_raw_node,
+from .extract_p61070 import detect_p61070_controller
+from .extract_s3t80 import render_s3t80_cli_report
+from .log_io import find_step_dir, get_log_package_pn, to_long_path
+from .msa2070_common import (
+    MSA_ALL_COMMANDS as S3T80_ALL_COMMANDS,
+    MSA_MFG_COMMANDS as S3T80_MFG_COMMANDS,
     _find_matching_step_dirs_desc,
     _has_valid_status,
-    _render_raw_versions_md_table,
-    detect_p61070_controller,
-)
-from .extract_s1h41 import (
     _order_by_controller,
     _parse_last_xml_command_safe,
-    _render_raw_psu_versions_md_table,
     _require_controllers_a_and_b,
 )
-from .extract_s3t80 import (
-    S3T80_ALL_COMMANDS,
-    S3T80_MFG_COMMANDS,
-    render_s3t80_cli_report,
+from .msa2070_raw_render import (
+    _dump_raw_node,
+    _render_raw_psu_versions_md_table,
+    _render_raw_versions_md_table,
 )
-from .log_io import find_step_dir, get_log_package_pn, to_long_path
 
 P71558_PART_NUMBER = "P71558-001"
 P71558_CLI_REPORT_NAME = "FW.txt"

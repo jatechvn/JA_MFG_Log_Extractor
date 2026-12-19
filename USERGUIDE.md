@@ -1,15 +1,19 @@
-# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.8.8
+# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.9.0
 
 Tài liệu hướng dẫn chi tiết các thao tác vận hành, cấu hình kết nối từ xa (Indirect Bridge) và sử dụng công cụ **JA_MFG_Log_Extractor** dành cho kỹ sư kiểm thử (TE), kỹ sư sản xuất (PE), kỹ sư phân tích lỗi (FA) và nhân viên vận hành trạm test.
 
-### Thao tác mới trong v1.8.8
+### Thao tác mới trong v1.9.0
+
+- **Giao diện Web UI Mặc định (`web/`) + Python Web Backend (`module/web_*.py`)**:
+  - Chạy trực tiếp `Chay_Tool_Log.bat` hoặc `python extract_mfg_logs.py` sẽ tự khởi chạy Web Server (`0.0.0.0:8765`, có `--local-only` nếu chỉ dùng nội bộ) và mở trình duyệt với các tab: **Remote**, **Fleet**, **Local/Batch**, **Reports**, **Cycle Time**, **Settings/Admin (`FT`/`123`)**, hỗ trợ đa ngôn ngữ `VI/EN/ZH`, Light/Dark theme, `Ctrl+K` Command Palette, nhiều hàng IP–SN (`+`/`-`) và bộ phân tích dải IP/SN (`188 ~ 190`, `1VAD4YB005 ~ 008`).
+  - Chế độ Headless CLI giữ nguyên 100% các cờ dòng lệnh, đồng thời gỡ bỏ `module/cli_ui.py` cũ và rút gọn kiến trúc module phẳng.
 
 - **Quét đa trạm tự động (`--fleet-scan` / Menu `[8]`) & Tối ưu Bridge (`BridgeSessionPool`)**:
   - Cho phép tìm và trích xuất/tải log hàng loạt trên nhiều trạm test (toàn bộ Line 1–3, theo Line hoặc dải IP) mà không cần nhớ chính xác IP từng trạm, tự động quét bù lỗi kênh SSH thoáng qua.
 - **Lọc Log Thông minh & Tải Gói Gốc (`--stage`, `--status`, `--all-logs`, `--download-only`)**:
   - Mặc định ưu tiên công đoạn hoàn thiện `rbod_fin2`/`jbod_cto` và kết quả `PASS` mới nhất (đọc trạng thái `PASS`/`FAIL`/`RUN` trực tiếp bên trong file `.zip` từ xa mà không cần tải toàn bộ archive); hiển thị cột `Công đoạn` rõ ràng, hỗ trợ phím `S` để hiện tất cả gói ẩn, `--batch-dir` tự khử trùng theo SN và Selective Fast Fetch tối ưu theo công đoạn.
 
-- **Kiến trúc Module hóa (`module/`)**: Phân tách rõ ràng các module độc lập (`log_io`, `extract_chassis_5u`, `extract_chassis_2u12`, `extract_fan_5u`, `extract_iom_6ghwj`, `extract_rpc73`, `extract_psu`, `extract_juno`, `extract_basic`, `extract_p61070`, `extract_p61071`, `extract_p61073`, `extract_p71558`, `extract_s1h41`, `extract_s1h42`, `extract_s1h44`, `extract_s1h47`, `extract_s1h48`, `extract_s1h54`, `extract_s3t80`, `reporting`, `console_style`, `extraction_workflows`, `cli_ui`), bảo toàn tương thích tuyệt đối cho CLI và launcher.
+- **Kiến trúc Module hóa (`module/`)**: Phân tách rõ ràng các module phẳng (`log_io`, `parser_registry`, `msa2070_common`, `msa2070_cli_render`, `msa2070_raw_render`, `extract_chassis_5u_f8jvr`, `remote_commands`, `remote_workflow`, `batch_workflow`, `fleet_engine`, `log_table_format`, `web_auth`, `web_jobs`, `web_server`, `web_handlers_*` cùng các parser chuyên biệt), bảo toàn tương thích tuyệt đối cho Headless CLI và launcher.
 - **Hỗ trợ Dòng Sản phẩm HPE MSA 2070 / JBOD Enclosure (FAIR)**:
   - `P61070-001`: Xuất `FW_<SN>.txt` (7 lệnh chuẩn FAIR trang 4–12 giống `P71558-001` / `S3T80-62001`, giữ đủ Controller A & B, 12 LFF / 24 SFF slots, 16Gb FC ports, `show license`, `show fru detail`, `show fru secrets detail`, `show certificates`) và `FW_RAW_<SN>.md` (bảng Markdown `Versions` & `PSU Versions` 2 cột + dump YAML) từ `test_mfg_restore_default_setting` và `test_restore_defaults_factory_remove_certs`.
   - `P61071-001`: Xuất `FW_<SN>.txt` (7 lệnh chuẩn FAIR trang 4–13 gồm cổng iSCSI + khối 11 trường `Port Details`, giữ đủ Controller A & B, 12 LFF / 24 SFF slots, `show license`, `show fru detail`, `show fru secrets detail`, `show certificates`) và `FW_RAW_<SN>.md`, xác thực chéo SN theo `RAID_IOM` Controller A/B (`ctrla`/`ctrlb`).
@@ -72,7 +76,7 @@ Khi khởi động, màn hình menu chính hiển thị 7 lựa chọn. Toàn b�
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────┐
-│  CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS) - v1.8.8  │
+│  CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS) - v1.9.0  │
 └─────────────────────────────────────────────────────────────────────┘
 
 Vui lòng chọn chế độ làm việc:

@@ -4,6 +4,7 @@ Windows-first Python 3.10+ CLI for manufacturing logs. It reads local folders/ar
 
 ## Start here
 
+- Read [FEATURE_MAP.md](docs/FEATURE_MAP.md) first -> identify the target row -> read only those files -> edit -> run that row's Fast Verify command.
 - Run `git status --short` and preserve local changes, including untracked tests. Keep edits scoped to the requested product or workflow.
 - Read [AI_CONTEXT.md](docs/AI_CONTEXT.md) to find the responsible code and tests. For a continuation, read the latest relevant section of [AI_HANDOFF.md](docs/AI_HANDOFF.md) and append verified results when done.
 - Use [USERGUIDE.md](USERGUIDE.md) for user-visible behavior. For product-specific extraction, read the [project extractor skill](.agents/skills/io-log-extractor/SKILL.md), then check the current raw and the sample supplied for this task. Historical examples are not current golden evidence.

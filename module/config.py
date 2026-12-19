@@ -14,7 +14,7 @@ from .local_config import load_local_config
 
 
 APP_NAME = "JA_MFG_Log_Extractor"
-APP_VERSION = "1.8.8"
+APP_VERSION = "1.9.0"
 
 
 def get_script_dir() -> Path:
@@ -83,6 +83,12 @@ def load_active_settings() -> Dict[str, Any]:
             "auto_pick_latest": True,
             "fallback_if_no_match": True,
         },
+        "web_admin": {
+            "username": "FT",
+            "password": "123",
+            "public_lan": True,
+            "port": 8765,
+        },
     }
 
 
@@ -133,6 +139,12 @@ except ValueError as exc:
             "default_status": "PASS",
             "auto_pick_latest": True,
             "fallback_if_no_match": True,
+        },
+        "web_admin": {
+            "username": "FT",
+            "password": "123",
+            "public_lan": True,
+            "port": 8765,
         },
     }
 

@@ -4,10 +4,9 @@ setlocal
 :: -----------------------------------------------------------------------------
 :: Dieu huong khoi chay tren Windows:
 :: - Khi chay tu CLI (CMD / PowerShell), qua Remote (WinRM / SSH), hoac co tham so:
-::   -> Chay truc tiep tai console hien tai, KHONG bat cua so moi.
-:: - Khi nguoi dung Double-click file .bat tu Windows Explorer:
-::   1. Uu tien khoi chay trong Windows Terminal (wt.exe) neu may co cai dat.
-::   2. Fallback: Chay truc tiep tren cua so CMD do Explorer mo ra.
+::   -> Chay truc tiep tai console hien tai (Headless CLI / Web tuy co), KHONG bat cua so moi.
+:: - Khi nguoi dung Double-click file .bat tu Windows Explorer (khong tham so):
+::   -> Khoi chay giao dien Web mac dinh tren trinh duyet Windows (127.0.0.1:8765).
 :: -----------------------------------------------------------------------------
 
 :: [1] Da o trong Terminal wrapper hoac bien danh dau
@@ -38,21 +37,21 @@ if not errorlevel 1 exit /b 0
 :launch
 cd /d "%~dp0"
 chcp 65001 >nul
-title JA_MFG_Log_Extractor v1.8.8 - Cong Cu Trich Xuat Log Tu Dong (IO, Chassis ^& PSU)
+title JA_MFG_Log_Extractor v1.9.0 - Web UI ^& Headless CLI
 set "PYTHONNOUSERSITE=1"
 set "PYTHONPATH="
 
 :: Tu dong nhan dien Python Runtime:
-:: Uu tien thu muc python_runtime noi bo (ban portable), neu khong co thi dung dist\python_runtime hoac python he thong
-if exist "%~dp0python_runtime\python.exe" (
-    set "PY_EXE=%~dp0python_runtime\python.exe"
-) else if exist "%~dp0dist\python_runtime\python.exe" (
-    set "PY_EXE=%~dp0dist\python_runtime\python.exe"
-) else (
-    set "PY_EXE=python"
-)
+:: Chi uu tien python_runtime noi bo khi co du Lib\http\server.py cho Web Server; neu thieu thi fallback python he thong
+set "PY_EXE=python"
+if exist "%~dp0dist\python_runtime\python.exe" if exist "%~dp0dist\python_runtime\Lib\http\server.py" set "PY_EXE=%~dp0dist\python_runtime\python.exe"
+if exist "%~dp0python_runtime\python.exe" if exist "%~dp0python_runtime\Lib\http\server.py" set "PY_EXE=%~dp0python_runtime\python.exe"
 
-"%PY_EXE%" "%~dp0extract_mfg_logs.py" %*
+set "LAUNCH_ARGS=%*"
+if "%~1"=="" set "LAUNCH_ARGS=--web"
+if /i "%~1"=="--in-terminal" if "%~2"=="" set "LAUNCH_ARGS=--web"
+
+"%PY_EXE%" -B "%~dp0extract_mfg_logs.py" %LAUNCH_ARGS%
 set "EXIT_CODE=%ERRORLEVEL%"
 
 if %EXIT_CODE% neq 0 (
@@ -60,10 +59,11 @@ if %EXIT_CODE% neq 0 (
     echo [THONG BAO] Co loi xay ra trong qua trinh thuc thi [Exit Code: %EXIT_CODE%].
 )
 
-:: Chi pause khi double-click tu Windows Explorer (interactive desktop va khong co tham so truyen vao)
-:: Tranh treo script khi chay tu WinRM, SSH, headless, hoac batch automation
-if not "%~1"=="" goto finish
+:: Headless CLI hoac non-interactive: luon thoat ngay, khong pause.
+:: Web UI (double-click tu Explorer): chi pause khi co loi (EXIT_CODE != 0) de xem thong bao.
 if not defined SESSIONNAME goto finish
+if not "%~1"=="" if /i not "%~1"=="--in-terminal" goto finish
+if %EXIT_CODE% equ 0 goto finish
 echo.
 pause
 

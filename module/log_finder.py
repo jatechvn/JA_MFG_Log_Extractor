@@ -9,11 +9,26 @@ import re
 import shutil
 import sys
 import time
-import unicodedata
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Dict, List, Optional, Sequence, Tuple, Union
+
+from .log_table_format import (
+    _ENTRIES_COLUMNS,
+    _STAGE_DISPLAY_LABELS,
+    _TableColor,
+    _build_border,
+    _build_row,
+    _display_width,
+    _pad_display,
+    _stage_color,
+    _truncate_display,
+    _wrap_display,
+    format_entries_table as _format_entries_table_impl,
+    format_entries_table_colored as _format_entries_table_colored_impl,
+    format_stage_label,
+)
 
 
 _START_TS_IN_NAME_RE = re.compile(r"(?:^|[_-])(20\d{6})[-_](\d{6})(?:\.[A-Za-z0-9]+)?$")
@@ -36,17 +51,6 @@ _META_PASS_RE = re.compile(r"TEST_STATUS:\s*COMPLETED")
 _META_RUN_RE = re.compile(r"TEST_STATUS:\s*RUNNING")
 _LOG_FAIL_RE = re.compile(r"Failure routine duration:|Script .* failed|FAIL_CODE|updated test FAIL")
 _LOG_PASS_RE = re.compile(r"Script .* passed|updated test PASS successfully|FIS .PUT. PASS")
-
-
-class _TableColor:
-    RESET = "\033[0m"
-    BOLD = "\033[1m"
-    GRAY = "\033[90m"
-    BRIGHT_RED = "\033[91m"
-    BRIGHT_GREEN = "\033[92m"
-    BRIGHT_YELLOW = "\033[93m"
-    BRIGHT_CYAN = "\033[96m"
-    WHITE = "\033[97m"
 
 
 def extract_start_time_from_name(name: str) -> Optional[str]:
@@ -259,18 +263,130 @@ class FilteredLogResult:
     fallback_reason: str = ""
 
 
+_BASE36_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def _int_to_base_str(value: int, alphabet: str, width: int) -> str:
+    base = len(alphabet)
+    if value == 0:
+        out = alphabet[0]
+    else:
+        chars: List[str] = []
+        n = value
+        while n > 0:
+            n, rem = divmod(n, base)
+            chars.append(alphabet[rem])
+        out = "".join(reversed(chars))
+    if len(out) < width:
+        out = alphabet[0] * (width - len(out)) + out
+    return out
+
+
+def _str_to_base_int(text: str, alphabet: str) -> int:
+    base = len(alphabet)
+    val = 0
+    for ch in text:
+        val = val * base + alphabet.index(ch)
+    return val
+
+
+def _expand_sn_range(left: str, right: str, max_count: int = 200) -> List[str]:
+    """Mở rộng dải SN theo hệ đếm tự nhận diện: Decimal, Hex, Alpha (A-Z), hoặc Base-36."""
+    left = left.strip(' "\'\t\r\n')
+    right = right.strip(' "\'\t\r\n')
+    if not left or not right:
+        raise ValueError(f"Dải SN không hợp lệ: '{left} ~ {right}'")
+    if left.upper() == right.upper():
+        return [left]
+
+    if len(right) < len(left):
+        if right.isdigit():
+            m = re.search(r"(\d+)$", left)
+            if m and len(right) <= len(m.group(1)):
+                padded = right.zfill(len(m.group(1)))
+                right = left[: len(left) - len(padded)] + padded
+            else:
+                right = left[: -len(right)] + right
+        else:
+            right = left[: -len(right)] + right
+
+    if len(left) != len(right):
+        raise ValueError(f"Dải SN không cùng độ dài/tiền tố: '{left} ~ {right}'")
+
+    prefix_len = 0
+    for ch_l, ch_r in zip(left, right):
+        if ch_l.upper() == ch_r.upper():
+            prefix_len += 1
+        else:
+            break
+
+    prefix = left[:prefix_len]
+    s_start = left[prefix_len:]
+    s_end = right[prefix_len:]
+    width = len(s_start)
+
+    if re.fullmatch(r"[0-9]+", s_start) and re.fullmatch(r"[0-9]+", s_end):
+        a, b = int(s_start, 10), int(s_end, 10)
+        if a > b:
+            a, b = b, a
+        if (b - a + 1) > max_count:
+            raise ValueError(f"Dải SN '{left} ~ {right}' vượt giới hạn tối đa ({max_count} SN).")
+        return [f"{prefix}{v:0{width}d}" for v in range(a, b + 1)]
+
+    if re.fullmatch(r"[0-9A-Fa-f]+", s_start) and re.fullmatch(r"[0-9A-Fa-f]+", s_end):
+        a, b = int(s_start, 16), int(s_end, 16)
+        if a > b:
+            a, b = b, a
+        if (b - a + 1) > max_count:
+            raise ValueError(f"Dải SN '{left} ~ {right}' vượt giới hạn tối đa ({max_count} SN).")
+        fmt_lower = s_start.islower() and s_end.islower()
+        fmt = f"0{width}x" if fmt_lower else f"0{width}X"
+        return [f"{prefix}{format(v, fmt)}" for v in range(a, b + 1)]
+
+    if re.fullmatch(r"[A-Za-z]+", s_start) and re.fullmatch(r"[A-Za-z]+", s_end):
+        alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        a, b = _str_to_base_int(s_start.upper(), alpha), _str_to_base_int(s_end.upper(), alpha)
+        if a > b:
+            a, b = b, a
+        if (b - a + 1) > max_count:
+            raise ValueError(f"Dải SN '{left} ~ {right}' vượt giới hạn tối đa ({max_count} SN).")
+        return [f"{prefix}{_int_to_base_str(v, alpha, width)}" for v in range(a, b + 1)]
+
+    if re.fullmatch(r"[0-9A-Za-z]+", s_start) and re.fullmatch(r"[0-9A-Za-z]+", s_end):
+        a, b = _str_to_base_int(s_start.upper(), _BASE36_ALPHABET), _str_to_base_int(s_end.upper(), _BASE36_ALPHABET)
+        if a > b:
+            a, b = b, a
+        if (b - a + 1) > max_count:
+            raise ValueError(f"Dải SN '{left} ~ {right}' vượt giới hạn tối đa ({max_count} SN).")
+        return [f"{prefix}{_int_to_base_str(v, _BASE36_ALPHABET, width)}" for v in range(a, b + 1)]
+
+    raise ValueError(f"Không thể mở rộng dải SN: '{left} ~ {right}'")
+
+
 def parse_sn_list(raw_sn: str) -> List[str]:
-    """Tách chuỗi nhập nhiều Serial Number (ngăn cách bởi dấu phẩy hoặc chấm phẩy),
-    loại bỏ khoảng trắng thừa và giữ nguyên thứ tự không trùng lặp.
+    """Tách chuỗi nhập nhiều Serial Number (ngăn cách bởi dấu phẩy, chấm phẩy, xuống dòng,
+    hoặc khoảng trắng) và mở rộng dải SN ('~', '..', hoặc ' - '). Giữ nguyên dấu '-' nội bộ.
     """
     if not raw_sn:
         return []
-    tokens = re.split(r"[,;]+", raw_sn)
+    norm = re.sub(r"\s*(?:~|\.\.)\s*", "~", raw_sn)
+    norm = re.sub(r"\s+-\s+", "~", norm)
+    tokens = re.split(r"[,;\r\n\s]+", norm)
     result: List[str] = []
     seen = set()
     for tok in tokens:
         cleaned = tok.strip(' "\'\t\r\n')
-        if cleaned and cleaned not in seen:
+        if not cleaned:
+            continue
+        if "~" in cleaned:
+            parts = cleaned.split("~", 1)
+            if "~" in parts[1]:
+                raise ValueError(f"Dải SN không hợp lệ: '{cleaned}'")
+            for expanded in _expand_sn_range(parts[0], parts[1]):
+                if expanded and expanded not in seen:
+                    seen.add(expanded)
+                    result.append(expanded)
+        elif cleaned not in seen:
             seen.add(cleaned)
             result.append(cleaned)
     return result
@@ -360,216 +476,19 @@ def apply_smart_log_filter(
     return FilteredLogResult([], base_entries, norm_stages, norm_status, False, "")
 
 
-def _display_width(text: str) -> int:
-    """Ước lượng độ rộng hiển thị trên terminal của văn bản (không chứa mã màu ANSI)."""
-    width = 0
-    for ch in text:
-        if unicodedata.combining(ch):
-            continue
-        eaw = unicodedata.east_asian_width(ch)
-        width += 2 if eaw in ("W", "F") else 1
-    return width
-
-
-def _pad_display(text: str, width: int) -> str:
-    """Đệm khoảng trắng bên phải để đạt đúng độ rộng hiển thị `width`."""
-    return text + " " * max(0, width - _display_width(text))
-
-
-def _truncate_display(text: str, width: int, keep_tail: bool = False) -> str:
-    """Cắt bớt văn bản nếu vượt độ rộng hiển thị `width`, chèn '...'."""
-    if _display_width(text) <= width:
-        return text
-    budget = max(0, width - 3)
-    if keep_tail:
-        out = ""
-        for ch in reversed(text):
-            if _display_width(ch + out) > budget:
-                break
-            out = ch + out
-        return "..." + out
-    out = ""
-    for ch in text:
-        if _display_width(out + ch) > budget:
-            break
-        out += ch
-    return out + "..."
-
-
-def _build_border(widths: Sequence[int], left: str, mid: str, right: str) -> str:
-    segments = ["─" * (w + 2) for w in widths]
-    return f"{_TableColor.BRIGHT_CYAN}{left}" + mid.join(segments) + f"{right}{_TableColor.RESET}"
-
-
-def _build_row(cells: Sequence[Tuple[str, int]], colors: Optional[Sequence[Optional[str]]] = None) -> str:
-    colors = colors or [None] * len(cells)
-    parts = []
-    for (raw, width), color in zip(cells, colors):
-        padded = _pad_display(raw, width)
-        parts.append(f"{color}{padded}{_TableColor.RESET}" if color else padded)
-    sep = f" {_TableColor.BRIGHT_CYAN}│{_TableColor.RESET} "
-    return f"{_TableColor.BRIGHT_CYAN}│{_TableColor.RESET} " + sep.join(parts) + f" {_TableColor.BRIGHT_CYAN}│{_TableColor.RESET}"
-
-
-def _wrap_display(text: str, width: int) -> List[str]:
-    """Wrap narrow-terminal output by display cells, preserving all text."""
-    lines = []
-    current = ""
-    for ch in text:
-        if current and _display_width(current + ch) > width:
-            lines.append(current)
-            current = ""
-        current += ch
-    if current:
-        lines.append(current)
-    return lines
-
-
-_ENTRIES_COLUMNS = [
-    ("STT", 3),
-    ("Công đoạn", 9),
-    ("Kết quả", 7),
-    ("Bắt đầu ghi log", 19),
-    ("Kết thúc (Đẩy MES)", 19),
-    ("Tên gói log (Thư mục / Tệp tin)", 72),
-]
-
-_STAGE_DISPLAY_LABELS = {
-    "rbod_fin2": "RBOD FIN2",
-    "jbod_cto": "JBOD CTO",
-    "rbod_fin1": "RBOD FIN1",
-    "rbod_bft": "RBOD BFT",
-    "rbod_fqa": "RBOD FQA",
-    "jbod_bft": "JBOD BFT",
-    "jbod_fin2": "JBOD FIN2",
-    "jbod_fin1": "JBOD FIN1",
-    "chassis_generic": "GENERIC",
-    "psu": "PSU",
-}
-
-
-def format_stage_label(stage: str) -> str:
-    """Trả về nhãn ngắn gọn 9 ký tự tối đa cho cột Công đoạn trong bảng."""
-    return _STAGE_DISPLAY_LABELS.get((stage or "").strip().lower(), "-")
-
-
-def _stage_color(stage: str) -> str:
-    st = (stage or "").strip().lower()
-    if st in ("rbod_fin2", "jbod_cto"):
-        return f"{_TableColor.BOLD}{_TableColor.BRIGHT_CYAN}"
-    if st in ("psu", "chassis_generic"):
-        return _TableColor.BRIGHT_YELLOW
-    return _TableColor.GRAY
-
-
 def format_entries_table_colored(entries: Sequence[RemoteLogEntry]) -> str:
-    """Trả về bảng box-drawing 6 cột có tô màu Công đoạn, PASS/FAIL và thời gian bắt đầu / đẩy MES.
-
-    Bảng tự điều chỉnh theo độ rộng terminal:
-    - Không dùng emoji/dingbat trong ô bảng để tránh lệch độ rộng 1/2 cột giữa CMD/PowerShell/WT.
-    - Tự động co giãn cột Tên gói log theo tên dài nhất và kích thước cửa sổ terminal.
-    """
-    if not entries:
-        return f"{_TableColor.BRIGHT_YELLOW}(Không tìm thấy mục nào khớp điều kiện){_TableColor.RESET}"
-
-    min_name_col = _display_width(_ENTRIES_COLUMNS[5][0])
-    max_entry_name = max((_display_width(e.name) for e in entries), default=min_name_col)
-    name_col_width = max(min_name_col, min(max_entry_name, 80))
-
-    fixed_columns = list(_ENTRIES_COLUMNS[:5])
-    fixed_columns[0] = ("STT", max(3, len(str(len(entries)))))
-    # 6 columns => 2 spaces padding * 6 + 7 vertical borders = 19 extra cells
-    fixed_cols_width = sum(w for _, w in fixed_columns) + 19
-    name_title = _ENTRIES_COLUMNS[5][0]
-    if sys.stdout.isatty():
-        term_cols = shutil.get_terminal_size((140, 30)).columns
-        available_width = max(2, term_cols - 1)
-        avail_for_name = available_width - fixed_cols_width
-        if avail_for_name < min_name_col:
-            name_title = "Tên gói log"
-            min_name_col = _display_width(name_title)
-        if avail_for_name < min_name_col:
-            # Dates stay complete when even six compact columns cannot fit.
-            lines = []
-            for idx, entry in enumerate(entries, start=1):
-                st_lbl = format_stage_label(getattr(entry, "stage", detect_log_stage(entry.name)))
-                for text in (
-                    f"{idx}. [{st_lbl} | {entry.test_result or '-'}] {entry.name}",
-                    f"Bắt đầu: {entry.start_time_str}",
-                    f"Kết thúc: {entry.end_time_str}",
-                ):
-                    lines.extend(_wrap_display(text, available_width))
-                lines.append("")
-            return "\n".join(lines).rstrip()
-        name_col_width = min(name_col_width, avail_for_name)
-
-    columns = fixed_columns + [(name_title, name_col_width)]
-    widths = [w for _, w in columns]
-    lines = [
-        _build_border(widths, "┌", "┬", "┐"),
-        _build_row([(title, w) for title, w in columns], colors=[_TableColor.BOLD] * len(columns)),
-        _build_border(widths, "├", "┼", "┤"),
-    ]
-
-    for idx, entry in enumerate(entries, start=1):
-        st_key = getattr(entry, "stage", detect_log_stage(entry.name))
-        st_raw = format_stage_label(st_key)
-        st_col = _stage_color(st_key)
-
-        res_upper = (getattr(entry, "test_result", "-") or "-").strip().upper()
-        if res_upper == "PASS":
-            res_raw, res_color = " PASS", f"{_TableColor.BOLD}{_TableColor.BRIGHT_GREEN}"
-        elif res_upper == "FAIL":
-            res_raw, res_color = " FAIL", f"{_TableColor.BOLD}{_TableColor.BRIGHT_RED}"
-        elif res_upper == "RUN":
-            res_raw, res_color = " RUN", f"{_TableColor.BOLD}{_TableColor.BRIGHT_YELLOW}"
-        else:
-            res_raw, res_color = "  -", _TableColor.GRAY
-
-        name_color = (
-            f"{_TableColor.BOLD}{_TableColor.BRIGHT_CYAN}"
-            if entry.entry_type == "dir"
-            else f"{_TableColor.BOLD}{_TableColor.WHITE}"
-        )
-        name_raw = _truncate_display(entry.name, name_col_width, keep_tail=True)
-
-        start_str = getattr(entry, "start_time_str", "-")
-        end_str = getattr(entry, "end_time_str", entry.mtime_str)
-
-        lines.append(
-            _build_row(
-                [
-                    (str(idx), widths[0]),
-                    (st_raw, widths[1]),
-                    (res_raw, widths[2]),
-                    (start_str, widths[3]),
-                    (end_str, widths[4]),
-                    (name_raw, widths[5]),
-                ],
-                colors=[None, st_col, res_color, _TableColor.WHITE, _TableColor.BRIGHT_YELLOW, name_color],
-            )
-        )
-
-    lines.append(_build_border(widths, "└", "┴", "┘"))
-    return "\n".join(lines)
+    """Trả về bảng box-drawing 6 cột có tô màu Công đoạn, PASS/FAIL và thời gian."""
+    return _format_entries_table_colored_impl(
+        entries,
+        isatty_fn=sys.stdout.isatty,
+        get_term_size_fn=shutil.get_terminal_size,
+        detect_stage_fn=detect_log_stage,
+    )
 
 
 def format_entries_table(entries: List[RemoteLogEntry]) -> str:
     """Trả về bảng liệt kê có đánh số (văn bản thuần)."""
-    if not entries:
-        return "(không có mục nào)"
-
-    lines = [
-        f"{'STT':<4} {'Công đoạn':<10} {'Kết quả':<7} {'Bắt đầu ghi log':<20} {'Kết thúc (Đẩy MES)':<20} {'Loại':<7} {'Tên'}"
-    ]
-    for idx, entry in enumerate(entries, start=1):
-        kind = "Thư mục" if entry.entry_type == "dir" else "File"
-        st_lbl = format_stage_label(getattr(entry, "stage", detect_log_stage(entry.name)))
-        res = entry.test_result or "-"
-        lines.append(
-            f"{idx:<4} {st_lbl:<10} {res:<7} {entry.start_time_str:<20} {entry.end_time_str:<20} {kind:<7} {entry.name}"
-        )
-    return "\n".join(lines)
+    return _format_entries_table_impl(entries, detect_stage_fn=detect_log_stage)
 
 
 def _infer_result_from_filename(name: str) -> str:

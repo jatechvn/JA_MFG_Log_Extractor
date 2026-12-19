@@ -44,6 +44,12 @@ DEFAULT_SETTINGS = {
         "auto_pick_latest": True,
         "fallback_if_no_match": True,
     },
+    "web_admin": {
+        "username": "FT",
+        "password": "123",
+        "public_lan": True,
+        "port": 8765,
+    },
 }
 
 
@@ -106,5 +112,12 @@ def _validate_settings(settings: Dict, path: Path) -> None:
         if status_up not in ("PASS", "FAIL", "RUN", "ALL"):
             raise ValueError()
         log_filter["default_status"] = status_up
+        web_admin = settings["web_admin"]
+        if not str(web_admin["username"]).strip() or not str(web_admin["password"]):
+            raise ValueError()
+        if not isinstance(web_admin["public_lan"], bool):
+            raise ValueError()
+        if not 1 <= int(web_admin["port"]) <= 65535:
+            raise ValueError()
     except ValueError as exc:
-        raise ValueError(f"IP, dải mạng, cổng, chế độ kết nối hoặc log_filter không hợp lệ trong {path}.") from exc
+        raise ValueError(f"IP, dải mạng, cổng, chế độ kết nối, log_filter hoặc web_admin không hợp lệ trong {path}.") from exc

@@ -4,8 +4,8 @@ From the project root, run the existing unittest suite with `python -B -m unitte
 
 | Test module | Scope |
 | --- | --- |
-| [test_smart_features.py](test_smart_features.py) | Station/IP helpers, selection, table, history, list-only and mock SSH behavior |
-| [test_w47dg_fw.py](test_w47dg_fw.py) | W47DG Midplane status from Step 07 |
+| [tests/test_smart_features.py](test_smart_features.py) | Station/IP helpers, selection, table, history, list-only and mock SSH behavior |
+| [tests/test_w47dg_fw.py](test_w47dg_fw.py) | W47DG Midplane status from Step 07 |
 | `tests/test_7pntn_reports.py` | PN and selected Fan/WWN/Customer VPD rules in the current worktree |
 | `tests/test_f8jvr_reports.py` | F8JVR Step 07 PN auto-detection (including `7PNTN`-named runs validating `F8JVR`), 27-line FW + `gncli exp:0..7` WWNs, VPD 16/18/48, 5 `set_midplanevpd` blocks, 15 Customer VPD 18 fields (`|3898|`/`|3678|` & legacy codes), `enc_logs/*gem_info.log` Fan VPD fallback, and fail-before-write |
 | `tests/test_fan_5u_11jvx.py` | 11JVX Dell Fan 5U detection, 5-SN (`FTV...`) folder/ZIP expansion, 10-line Fan FW snapshot + matching 72-col `VPD 122..126` (`fan0..fan4`), Step 07 `vpd_type 4` SN cross-check, golden compare and fail-before-write |
@@ -26,5 +26,8 @@ From the project root, run the existing unittest suite with `python -B -m unitte
 | `tests/test_s1h48_reports.py` | S1H48-62001 PN/SN detection, 12Gb SAS ports (`Direct` + Lanes, no `Speed(C)`/SFP) & disconnected empty `Speed(A)`, `show advanced-settings` dict/XML fallback, midplane/SKU/fru-secrets SN cross-check, 24 SFF slots, A/B certificates and `FW_<SN>.txt`/`FW_RAW_<SN>.md` output |
 | `tests/test_s1h54_reports.py` | S1H54-62001 (`S1H54A`) & S1H55-62001 (`S1H55A`) PN/SN & Step 07 PCD detection (no `PSU` collision), Step 06 (`VPD 16` diff + `VPD 40/41/48×2` left column) & Step 07 (23-line FW + `VPD 18/19/49×2/60/61`) 12-block ordering, 181-line `<PN>_<SN>/<SN>.txt` (no EOF newline), ZIP parity, batch CSV, and fail-before-write |
 | `tests/test_s3t80_reports.py` | S3T80-62001 PN/SN detection, `show frus secrets` (`show fru secrets` XML alias) & midplane/SKU SN cross-check, connected 32Gb & empty `Speed(A)` ports, 24 SFF slots, 2-column `Versions`/`PSU Versions`, A/B certificates and `FW_<SN>.txt`/`FW_RAW_<SN>.md` output |
+| `tests/test_parser_registry.py` | `SUPPORTED_PN_CATALOG` uniqueness, `infer_unit_type_from_context` priority ordering, `resolve_remote_filter_config` defaults/modes, `resolve_target_sns_for_entry`, and isolated import check for all 10 HPE MSA 2070 modules |
+| [tests/test_web_api.py](test_web_api.py) | Web backend REST & SSE tests: health/stations/catalog, Admin login/logout/401/PBKDF2 password change & redacted config, `--lan` 403 guards & Public LAN per-request isolation, reports list/read & traversal block, structured golden diff, local extract SSE, mocked remote search/batch-search (host dedup & partial failure), multi-host extract SSE, fleet scan SSE, static SPA serving, default Web mode |
+| [tests/test_range_parsing.py](test_range_parsing.py) | Multi-format IP/SN parsing: `expand_ip_list` (lists, `~`/`-`/`..` ranges, reverse, `/24` & cap checks), `parse_sn_list` (decimal/hex/alpha/base-36, bare hyphen preservation, 200-cap), and `resolve_fleet_target_ips("188 ~ 190")` |
 
 For FW/VPD changes, run the CLI with the supplied raw path, `--target-sn`, independent output directory and `--verify-sample`. Use the latest relevant entry in [AI_HANDOFF.md](../docs/AI_HANDOFF.md) to locate local evidence; ignored verification folders and golden samples are not present on every machine. Compare filenames and bytes, including line endings and trailing spaces. If a fixture is unavailable, mark that check unverified rather than substituting a stale sample. The synthetic unit tests do not exercise the packaged Python runtime or a live bridge.

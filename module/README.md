@@ -28,7 +28,7 @@
 | Local single-unit extraction and controller selection | [extraction_workflows.py](extraction_workflows.py): `process_single_extraction()` chooses the parser, validates the result and returns the result dictionary used by the CLI, batch and remote workflows. |
 | Remote extraction workflow | [extraction_workflows.py](extraction_workflows.py): `process_remote_extraction()` owns log selection, service lifecycle at the workflow level, handoff to local extraction, history and CSV. |
 | Batch extraction workflow | [extraction_workflows.py](extraction_workflows.py): `run_batch_extraction()` dispatches local and remote items, preserves result order and manages per-host locks, sessions and retry CSV. |
-| Interactive terminal UI | [cli_ui.py](cli_ui.py): menus, input and key handling, station diagram, native dialog invocation and post-extraction actions. |
+| ANSI tables & headless batch summary | [log_table_format.py](log_table_format.py): `format_entries_table_colored()`, `format_entries_table()`, `print_batch_summary_table()` (replaced retired `cli_ui.py` in Đợt 4) |
 | SSH session, remote search and stage-aware selective download | [remote_fetcher.py](remote_fetcher.py): `SshLogService.connect()`, `find_matching_entries()`, `fetch_selective_log_to_temp()`, `get_selective_step_keywords()`, `should_keep_selective_relpath()` |
 | Bridge policy, session pool and socket fallback | [bridge.py](bridge.py) (`BridgeConnector`, `BridgeSessionPool`), [winrm_socket.py](winrm_socket.py), [winrm_bridge.ps1](winrm_bridge.ps1) |
 | Multi-station fleet scan (no IP needed) | [fleet_scanner.py](fleet_scanner.py): `resolve_fleet_target_ips()`, `scan_fleet_for_sns()`, `format_fleet_hits_table_colored()`, `process_fleet_extraction()` |
@@ -37,5 +37,11 @@
 | Search results, stage column, smart filter, local dedup, P/F/L/A/S selection and table formatting | [log_finder.py](log_finder.py): `detect_log_stage()`, `format_stage_label()`, `apply_smart_log_filter()`, `inspect_zip_test_result()`, `inspect_local_log_test_result()`, `select_best_local_batch_items()` |
 | Clipboard, Explorer, retry CSV and recent history | [smart_actions.py](smart_actions.py) |
 | Remote/path helpers and shared errors | [path_utils.py](path_utils.py), [exceptions.py](exceptions.py). The CLI's existing extended-path semantics are in `log_io.py`. |
+| Shared HPE MSA 2070 core (no circular imports) | [msa2070_common.py](msa2070_common.py), [msa2070_cli_render.py](msa2070_cli_render.py), [msa2070_raw_render.py](msa2070_raw_render.py) |
+| Dell 5U F8JVR variant helpers | [extract_chassis_5u_f8jvr.py](extract_chassis_5u_f8jvr.py) (re-exported by `extract_chassis_5u.py`) |
+| PN catalog & single-unit dispatch registry | [parser_registry.py](parser_registry.py): `SUPPORTED_PN_CATALOG`, `infer_unit_type_from_context()`, `dispatch_single_unit()` |
+| Remote commands, table formatting & fleet engine | [remote_commands.py](remote_commands.py), [log_table_format.py](log_table_format.py), [fleet_engine.py](fleet_engine.py) |
+| Modular Web-ready workflows | [remote_workflow.py](remote_workflow.py), [batch_workflow.py](batch_workflow.py) (wrapped by `extraction_workflows.py` and `extract_mfg_logs.py`) |
+| Zero-dependency Web Backend (HTTP + SSE + Admin Auth) | [web_server.py](web_server.py), [web_auth.py](web_auth.py), [web_jobs.py](web_jobs.py), [web_handlers_system.py](web_handlers_system.py), [web_handlers_reports.py](web_handlers_reports.py), [web_handlers_work.py](web_handlers_work.py) (REST API, SSE job stream, Admin cookie/token auth, PBKDF2 password hashing, Public LAN `0.0.0.0` + per-request LAN isolation, masked config, path-contained reports viewer, SPA static server for `web/dist/`) |
 
 Argument parsing, CLI dispatch and batch input discovery live in [extract_mfg_logs.py](../extract_mfg_logs.py). The entrypoint wires menu actions to the existing workflows. Do not move report formatting into SSH transport. Preserve connection ownership, retries, per-host locking and the absence of history writes in `--list-only`. Use the established mock tests before any authorized live check.

@@ -1,0 +1,189 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api, AuthState, HealthInfo, RemoteTargetRow, StationsPayload } from './services/api';
+import { Lang, nextLang } from './i18n/translations';
+import { HeaderBar, PerfMode, TabKey } from './ui/HeaderBar';
+import { RemoteTab } from './ui/RemoteTab';
+import { FleetTab } from './ui/FleetTab';
+import { LocalBatchTab } from './ui/LocalBatchTab';
+import { ReportsTab } from './ui/ReportsTab';
+import { CycleTimeTab } from './ui/CycleTimeTab';
+import { SettingsModal } from './ui/SettingsModal';
+import { CommandPaletteModal } from './ui/CommandPaletteModal';
+
+function detectInitialTheme(): 'light' | 'dark' {
+  const saved = localStorage.getItem('ja_theme');
+  if (saved === 'light' || saved === 'dark') return saved;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function detectInitialLang(): Lang {
+  const saved = localStorage.getItem('ja_lang');
+  if (saved === 'vi' || saved === 'en' || saved === 'zh') return saved;
+  return 'vi';
+}
+
+function detectInitialPerf(): PerfMode {
+  const saved = localStorage.getItem('ja_perf');
+  if (saved === 'lite' || saved === 'balanced') return saved;
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const lowCpu = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 2;
+  return reduced || lowCpu ? 'lite' : 'balanced';
+}
+
+export function App() {
+  const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [auth, setAuth] = useState<AuthState>({ authenticated: false, role: 'viewer', username: '' });
+  const [stations, setStations] = useState<StationsPayload | null>(null);
+  const [activeTab, setActiveTab] = useState<TabKey>('remote');
+
+  const [lang, setLang] = useState<Lang>(detectInitialLang);
+  const [theme, setTheme] = useState<'light' | 'dark'>(detectInitialTheme);
+  const [perf, setPerf] = useState<PerfMode>(detectInitialPerf);
+
+  const [rows, setRows] = useState<RemoteTargetRow[]>([{ id: 'row-1', ip: '', sn: '' }]);
+  const [activeRowId, setActiveRowId] = useState<string>('row-1');
+  const [reportTargetFolder, setReportTargetFolder] = useState<string | undefined>(undefined);
+
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('ja_theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.perf = perf;
+    localStorage.setItem('ja_perf', perf);
+  }, [perf]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    localStorage.setItem('ja_lang', lang);
+  }, [lang]);
+
+  useEffect(() => {
+    void api.health().then((h) => {
+      setHealth(h);
+      setAuth({
+        authenticated: Boolean(h.authenticated),
+        role: h.role === 'admin' ? 'admin' : 'viewer',
+        username: h.username || '',
+      });
+    }).catch(() => {});
+    void api.stations().then(setStations).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setPaletteOpen(false);
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleOpenReportFolder = useCallback((folderName: string) => {
+    setReportTargetFolder(folderName || undefined);
+    setActiveTab('reports');
+  }, []);
+
+  const handleSelectHistory = useCallback((histIp: string, histSn: string) => {
+    setRows((prev) => {
+      const targetId = prev.some((r) => r.id === activeRowId) ? activeRowId : prev[0].id;
+      return prev.map((r) =>
+        r.id === targetId
+          ? { ...r, ip: histIp || r.ip, sn: histSn || r.sn }
+          : r,
+      );
+    });
+    setActiveTab('remote');
+    setSettingsOpen(false);
+  }, [activeRowId]);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await api.authLogout();
+    } finally {
+      setAuth({ authenticated: false, role: 'viewer', username: '' });
+    }
+  }, []);
+
+  const lanMode = Boolean(health?.lan_mode);
+  const publicLan = Boolean(health?.public_lan);
+  const lanUrls = health?.lan_urls || [];
+
+  return (
+    <div className="app-shell">
+      <HeaderBar
+        version={health?.version || '...'}
+        lanMode={lanMode}
+        publicLan={publicLan}
+        lanUrls={lanUrls}
+        auth={auth}
+        lang={lang}
+        theme={theme}
+        perf={perf}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onChangeLang={setLang}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onTogglePerf={() => setPerf((p) => (p === 'lite' ? 'balanced' : 'lite'))}
+        onOpenPalette={() => setPaletteOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onLogout={() => void handleLogout()}
+      />
+
+      <main>
+        {activeTab === 'remote' && (
+          <RemoteTab
+            lang={lang}
+            lanMode={lanMode}
+            stations={stations}
+            rows={rows}
+            activeRowId={activeRowId}
+            onChangeRows={setRows}
+            onChangeActiveRowId={setActiveRowId}
+            onOpenReportFolder={handleOpenReportFolder}
+          />
+        )}
+        {activeTab === 'fleet' && <FleetTab lang={lang} onOpenReportFolder={handleOpenReportFolder} />}
+        {activeTab === 'local' && (
+          <LocalBatchTab lang={lang} lanMode={lanMode} onOpenReportFolder={handleOpenReportFolder} />
+        )}
+        {activeTab === 'reports' && (
+          <ReportsTab lang={lang} lanMode={lanMode} initialFolder={reportTargetFolder} />
+        )}
+        {activeTab === 'cycle' && (
+          <CycleTimeTab lang={lang} lanMode={lanMode} onOpenReportFolder={handleOpenReportFolder} />
+        )}
+      </main>
+
+      <SettingsModal
+        open={settingsOpen}
+        lang={lang}
+        auth={auth}
+        lanUrls={lanUrls}
+        onClose={() => setSettingsOpen(false)}
+        onAuthChanged={setAuth}
+        onSelectHistory={handleSelectHistory}
+      />
+
+      <CommandPaletteModal
+        open={paletteOpen}
+        lang={lang}
+        onClose={() => setPaletteOpen(false)}
+        onSelectTab={setActiveTab}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onTogglePerf={() => setPerf((p) => (p === 'lite' ? 'balanced' : 'lite'))}
+        onCycleLang={() => setLang((l) => nextLang(l))}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+    </div>
+  );
+}
