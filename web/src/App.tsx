@@ -10,6 +10,8 @@ import { CycleTimeTab } from './ui/CycleTimeTab';
 import { SettingsModal } from './ui/SettingsModal';
 import { MesLoginModal } from './ui/MesLoginModal';
 import { CommandPaletteModal } from './ui/CommandPaletteModal';
+import { ShortcutsModal } from './ui/ShortcutsModal';
+import { isEditableTarget } from './utils/shortcuts';
 
 function detectInitialTheme(): 'light' | 'dark' {
   const saved = localStorage.getItem('ja_theme');
@@ -84,6 +86,8 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [mesOpen, setMesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const anyModalOpen = paletteOpen || mesOpen || settingsOpen || shortcutsOpen;
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -133,16 +137,93 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setPaletteOpen((v) => !v);
-      } else if (e.key === 'Escape') {
-        setPaletteOpen(false);
-        setMesOpen(false);
-        setSettingsOpen(false);
+        setPaletteOpen((v) => {
+          const next = !v;
+          if (next) {
+            setMesOpen(false);
+            setSettingsOpen(false);
+            setShortcutsOpen(false);
+          }
+          return next;
+        });
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (anyModalOpen) {
+          e.preventDefault();
+          setPaletteOpen(false);
+          setMesOpen(false);
+          setSettingsOpen(false);
+          setShortcutsOpen(false);
+        }
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const digitMatch = /^Digit([1-5])$/.exec(e.code || '');
+        const digitKey = digitMatch ? Number(digitMatch[1]) : (e.key >= '1' && e.key <= '5' ? Number(e.key) : 0);
+        if (digitKey >= 1 && digitKey <= 5) {
+          if (!anyModalOpen) {
+            e.preventDefault();
+            setActiveTab(VALID_TABS[digitKey - 1]);
+          }
+          return;
+        }
+        const keyLower = e.key.toLowerCase();
+        if (keyLower === 'm') {
+          e.preventDefault();
+          setMesOpen((v) => {
+            const next = !v;
+            if (next) {
+              setPaletteOpen(false);
+              setSettingsOpen(false);
+              setShortcutsOpen(false);
+            }
+            return next;
+          });
+          return;
+        }
+        if (e.key === ',') {
+          e.preventDefault();
+          setSettingsOpen((v) => {
+            const next = !v;
+            if (next) {
+              setPaletteOpen(false);
+              setMesOpen(false);
+              setShortcutsOpen(false);
+            }
+            return next;
+          });
+          return;
+        }
+        if (keyLower === 'l') {
+          e.preventDefault();
+          setLang((l) => nextLang(l));
+          return;
+        }
+        if (keyLower === 't') {
+          e.preventDefault();
+          setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+          return;
+        }
+        if (keyLower === 'p') {
+          e.preventDefault();
+          setPerf((p) => (p === 'lite' ? 'balanced' : 'lite'));
+          return;
+        }
+      }
+
+      if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey && !isEditableTarget(e.target)) {
+        if (!paletteOpen && !mesOpen && !settingsOpen) {
+          e.preventDefault();
+          setShortcutsOpen((v) => !v);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [anyModalOpen, paletteOpen, mesOpen, settingsOpen]);
 
   const handleOpenReportFolder = useCallback((folderName: string) => {
     setReportTargetFolder(folderName || undefined);
@@ -211,18 +292,21 @@ export function App() {
             stations={stations}
             rows={rows}
             activeRowId={activeRowId}
+            shortcutsBlocked={anyModalOpen}
             onChangeRows={setRows}
             onChangeActiveRowId={setActiveRowId}
             onOpenMes={() => setMesOpen(true)}
             onOpenReportFolder={handleOpenReportFolder}
           />
         )}
-        {activeTab === 'fleet' && <FleetTab lang={lang} onOpenReportFolder={handleOpenReportFolder} />}
+        {activeTab === 'fleet' && (
+          <FleetTab lang={lang} shortcutsBlocked={anyModalOpen} onOpenReportFolder={handleOpenReportFolder} />
+        )}
         {activeTab === 'local' && (
           <LocalBatchTab lang={lang} lanMode={lanMode} onOpenReportFolder={handleOpenReportFolder} />
         )}
         {activeTab === 'reports' && (
-          <ReportsTab lang={lang} lanMode={lanMode} initialFolder={reportTargetFolder} />
+          <ReportsTab lang={lang} lanMode={lanMode} shortcutsBlocked={anyModalOpen} initialFolder={reportTargetFolder} />
         )}
         {activeTab === 'cycle' && (
           <CycleTimeTab lang={lang} lanMode={lanMode} onOpenReportFolder={handleOpenReportFolder} />
@@ -256,7 +340,15 @@ export function App() {
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onTogglePerf={() => setPerf((p) => (p === 'lite' ? 'balanced' : 'lite'))}
         onCycleLang={() => setLang((l) => nextLang(l))}
+        onOpenMes={() => setMesOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+      />
+
+      <ShortcutsModal
+        open={shortcutsOpen}
+        lang={lang}
+        onClose={() => setShortcutsOpen(false)}
       />
     </div>
   );

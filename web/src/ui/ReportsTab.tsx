@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   ReportFolderInfo,
@@ -12,6 +12,7 @@ import {
   isErrorLine,
   tokenizeLogLine,
 } from '../utils/logHighlighter';
+import { isEditableTarget } from '../utils/shortcuts';
 import { CheckCircle, FileText, Folder, RefreshCw, Search } from './Icons';
 
 const DEFAULT_VISIBLE_LINES = 3000;
@@ -20,6 +21,7 @@ const CHUNK_STEP_LINES = 3000;
 interface ReportsTabProps {
   lang: Lang;
   lanMode: boolean;
+  shortcutsBlocked?: boolean;
   initialFolder?: string;
 }
 
@@ -29,7 +31,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function ReportsTab({ lang, lanMode, initialFolder }: ReportsTabProps) {
+export function ReportsTab({ lang, lanMode, shortcutsBlocked = false, initialFolder }: ReportsTabProps) {
   const [query, setQuery] = useState('');
   const [baseDir, setBaseDir] = useState('');
   const [folders, setFolders] = useState<ReportFolderInfo[]>([]);
@@ -55,6 +57,8 @@ export function ReportsTab({ lang, lanMode, initialFolder }: ReportsTabProps) {
   const [diffResult, setDiffResult] = useState<VerifySampleResponse | null>(null);
 
   const [error, setError] = useState<string | null>(null);
+  const reportSearchRef = useRef<HTMLInputElement | null>(null);
+  const inFileFilterRef = useRef<HTMLInputElement | null>(null);
 
   const loadList = useCallback(
     async (qStr: string, dirStr: string) => {
@@ -211,12 +215,54 @@ export function ReportsTab({ lang, lanMode, initialFolder }: ReportsTabProps) {
     }
   };
 
+  const shortcutHandlersRef = useRef({
+    focusFilter: () => {},
+    refresh: () => {},
+  });
+  shortcutHandlersRef.current = {
+    focusFilter: () => {
+      if (report && inFileFilterRef.current) {
+        inFileFilterRef.current.focus();
+        inFileFilterRef.current.select();
+      } else {
+        reportSearchRef.current?.focus();
+      }
+    },
+    refresh: () => {
+      if (!loadingList) void loadList(query, baseDir);
+    },
+  };
+
+  useEffect(() => {
+    if (shortcutsBlocked) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const keyLower = e.key.toLowerCase();
+        if (keyLower === 'f') {
+          e.preventDefault();
+          shortcutHandlersRef.current.focusFilter();
+        } else if (keyLower === 'r') {
+          e.preventDefault();
+          shortcutHandlersRef.current.refresh();
+        }
+        return;
+      }
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !isEditableTarget(e.target)) {
+        e.preventDefault();
+        shortcutHandlersRef.current.focusFilter();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [shortcutsBlocked]);
+
   return (
     <div className="stack">
       <div className="glass-card stack" style={{ gap: 10 }}>
         <div className="row-between">
           <div className="row" style={{ flex: 1, minWidth: 260 }}>
             <input
+              ref={reportSearchRef}
               className="input mono"
               style={{ maxWidth: 280 }}
               value={query}
@@ -245,6 +291,7 @@ export function ReportsTab({ lang, lanMode, initialFolder }: ReportsTabProps) {
             <button
               type="button"
               className="btn btn-sm btn-primary"
+              title={`${t(lang, 'refresh')} (Alt+R)`}
               onClick={() => void loadList(query, baseDir)}
               disabled={loadingList}
             >
@@ -486,6 +533,7 @@ export function ReportsTab({ lang, lanMode, initialFolder }: ReportsTabProps) {
               </div>
 
               <input
+                ref={inFileFilterRef}
                 className="input mono"
                 value={inFileFilter}
                 onChange={(e) => setInFileFilter(e.target.value)}

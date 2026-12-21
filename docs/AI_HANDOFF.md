@@ -702,3 +702,25 @@
 - **Bộ Kiểm Thử Toàn Diện**: 183 unit tests đạt 100% pass (`38.314s`), `npm run build` (`web/`) sạch (`441ms`), `compileall` sạch, CLI `--help` pass (hiển thị `--recent [RECENT]`).
 - **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.9.3_Windows_x64.zip` (`29,590,682` bytes, SHA-256 `31035a9bcf439dcdcbbe16eda2a0a87eaeb27f97a0e9996f89e8b841273eb748`), cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`.
 - **Tài liệu & Đồng bộ**: Đồng bộ `v1.9.3` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `web/package.json`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình `config.json` và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.
+
+## Search Results Filter, Auto-Tick 1st Match & Keyboard Shortcuts — 2026-12-19
+
+- **Tiện ích & Modal mới ([web/src/utils/shortcuts.ts](../web/src/utils/shortcuts.ts), [web/src/ui/ShortcutsModal.tsx](../web/src/ui/ShortcutsModal.tsx))**:
+  - Thêm `isEditableTarget()`, `matchesTokens()` (lọc đa từ khóa AND không phân biệt hoa/thường) và `SHORTCUT_GROUPS` cho hộp thoại tra cứu phím tắt (`?` hoặc từ `Ctrl+K`), không thêm nút lên Header 1 dòng và không thêm thư viện npm.
+- **Lọc kết quả Search & Tự động tick dòng đầu ([web/src/ui/RemoteTab.tsx](../web/src/ui/RemoteTab.tsx), [web/src/ui/FleetTab.tsx](../web/src/ui/FleetTab.tsx))**:
+  - Thêm thanh lọc tức thì client-side ngay trong khối `batchRes` / `scanRes` kèm bộ đếm `X / Y`, nút xóa nhanh `×` (`Esc`), gợi ý `Enter`, ẩn nhóm không khớp khi đang lọc và sửa `Select all` chỉ chọn các dòng đang hiển thị.
+  - Xử lý tường minh trong `handleResultFilterChange` (và `handleToggleShowHidden`) — **không** dùng `useEffect` ghi đè `selectedKeys` để bảo toàn thao tác click tay và trạng thái F5 từ `sessionStorage`. Gõ lọc có kết quả → tự tick **dòng đầu tiên**; 0 khớp → xóa chọn; xóa lọc → khôi phục tick dòng mới nhất mỗi host/item; nhấn `Enter` ngay trong ô lọc → gọi Extract trực tiếp.
+- **Hệ thống phím tắt nhanh & đa ngôn ngữ ([web/src/App.tsx](../web/src/App.tsx), [web/src/ui/HeaderBar.tsx](../web/src/ui/HeaderBar.tsx), [web/src/ui/CommandPaletteModal.tsx](../web/src/ui/CommandPaletteModal.tsx), [web/src/ui/ReportsTab.tsx](../web/src/ui/ReportsTab.tsx), [web/src/i18n/translations.ts](../web/src/i18n/translations.ts), [web/src/styles/chrome.css](../web/src/styles/chrome.css))**:
+  - Toàn cục: `Ctrl+K` (nâng cấp `↑`/`↓`/`Enter` + mục MES & Shortcuts), `Alt+1..5` (đổi tab), `Alt+M` (CloudMES), `Alt+,` (Settings), `Alt+L` (VI/EN/ZH), `Alt+T` (Sáng/Tối), `Alt+P` (Smooth/Lite), `?` (Shortcuts modal), `Esc` (chỉ chặn khi có modal đang mở).
+  - Tab Remote/Fleet: `Ctrl+Enter` (Search/Scan), `Alt+Enter` (Extract), `/` hoặc `Alt+F` (focus ô lọc kết quả hoặc ô SN), `Alt+D` (Download All `.zip`), và riêng Remote có `Alt+I` (MES Lookup), `Alt+N` (thêm dòng IP–SN & focus), `Alt+X` (Clear), `Alt+V` (Paste Clipboard).
+  - Tab Reports: `/` hoặc `Alt+F` (focus ô lọc file / tìm báo cáo), `Alt+R` (refresh danh sách).
+  - Bổ sung đầy đủ key `VI / EN / ZH` (quét `web/src/ui/*.tsx` xác nhận 0 chuỗi tiếng Việt fix cứng; chỉ còn ký tự nút đóng `×`).
+- **Verification**: `cd web && npm run build` (`tsc --noEmit && vite build`) pass (`423ms`, bundle `282.26 kB`); `python -B -m unittest tests.test_web_api` → **17/17 OK** (`10.681s`). Chưa sửa backend Python; chưa kiểm tra tương tác trực tiếp trên trình duyệt Chrome port 9222 hoặc đóng gói `build.bat` / `dist/`.
+
+## Release v1.9.4 — 2026-12-21
+
+- **Phát hành v1.9.4 — Lọc kết quả tìm kiếm tức thì, tự động tick dòng đầu & Hệ thống phím tắt nhanh**:
+  - Đồng bộ [web/src/utils/shortcuts.ts](../web/src/utils/shortcuts.ts), [web/src/ui/ShortcutsModal.tsx](../web/src/ui/ShortcutsModal.tsx), [web/src/App.tsx](../web/src/App.tsx), [web/src/ui/HeaderBar.tsx](../web/src/ui/HeaderBar.tsx), [web/src/ui/CommandPaletteModal.tsx](../web/src/ui/CommandPaletteModal.tsx), [web/src/ui/FleetTab.tsx](../web/src/ui/FleetTab.tsx), [web/src/ui/Icons.tsx](../web/src/ui/Icons.tsx), [web/src/ui/RemoteTab.tsx](../web/src/ui/RemoteTab.tsx), [web/src/ui/ReportsTab.tsx](../web/src/ui/ReportsTab.tsx), [web/src/i18n/translations.ts](../web/src/i18n/translations.ts) và [web/src/styles/chrome.css](../web/src/styles/chrome.css).
+- **Bộ Kiểm Thử Toàn Diện**: 183 unit tests đạt 100% pass (`38.066s`), `npm run build` (`web/`) sạch (`453ms`, bundle `282.26 kB`), `compileall` sạch, CLI `--help` pass.
+- **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.9.4_Windows_x64.zip` (`29,596,946` bytes, SHA-256 `d5f1b0807005418906d26bc17bb37cc0c27cfe2c34c04da67853c8bd7bff9e4c`), cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập (`C:\Temp\test_staging_v194`) vượt qua hoàn toàn.
+- **Tài liệu & Đồng bộ**: Đồng bộ `v1.9.4` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `web/package.json`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình `config.json` và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.

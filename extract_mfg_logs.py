@@ -49,7 +49,7 @@ from module.reporting import (
 
 APP_NAME = "JA_MFG_Log_Extractor"
 APP_TITLE = "CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG (IO, CHASSIS & PSU UNITS)"
-APP_VERSION = "1.9.3"
+APP_VERSION = "1.9.4"
 APP_BUILD = "0"
 
 # Enable UTF-8 & ANSI escape sequences on Windows console

@@ -3,8 +3,8 @@ CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG MFG (IO, CHASSIS & PSU UNITS)
 ================================================================================
 Tên dự án      : JA_MFG_Log_Extractor
 Tên ứng dụng   : Manufacturing Log Extractor (Web UI & Headless CLI — IO, IOM, Chassis, Fan, PSU & HPE MSA 2070)
-Phiên bản      : 1.9.3
-Ngày phát hành : 2026-12-19
+Phiên bản      : 1.9.4
+Ngày phát hành : 2026-12-21
 Bản quyền      : (C) 2026 JA-Tech System / Foxconn CESBG Vietnam
 
 MÔ TẢ HỆ THỐNG:
@@ -16,8 +16,16 @@ W47DG/7PNTN/F8JVR, Fan 5U 11JVX, PSU 2U DYJW5 & PSU 5U 0R4C4, cùng toàn bộ h
 HPE MSA 2070 / JBOD: P61070-001, P61071-001, P61073-001, P71558-001, S1H41-62001,
 S1H42-62001, S1H44-62001, S1H47-62001, S1H48-62001, S1H54-62001, S1H55-62001, S3T80-62001).
 
-TÍNH NỔI BẬT (v1.9.3):
-1. Quét log mới nhất chỉ cần IP (Bridge-Safe Recent Log Scan, `--recent [N]`):
+TÍNH NỔI BẬT (v1.9.4):
+1. Bộ lọc kết quả tìm kiếm, tự động tick dòng đầu & Hệ thống phím tắt nhanh:
+   - Thanh lọc tức thì client-side đa từ khóa AND (`matchesTokens`) ngay trong khối kết quả
+     `RemoteTab` & `FleetTab` kèm bộ đếm `X / Y`, nút xóa nhanh `×` (`Esc`), `Select all` chỉ
+     chọn dòng đang hiển thị, gõ lọc có kết quả → tự tick dòng đầu tiên, `Enter` gọi Extract.
+   - Bổ sung `ShortcutsModal` (`?` hoặc từ `Ctrl+K`) và phím tắt toàn cục (`Ctrl+K` nâng cấp
+     `↑`/`↓`/`Enter`, `Alt+1..5`, `Alt+M`, `Alt+,`, `Alt+L`, `Alt+T`, `Alt+P`, `?`, `Esc`) cùng
+     phím tắt theo tab (`Ctrl+Enter`, `Alt+Enter`, `/` / `Alt+F`, `Alt+D`, `Alt+I`, `Alt+N`,
+     `Alt+X`, `Alt+V`, `Alt+R`), phủ đủ đa ngôn ngữ `VI/EN/ZH`.
+2. Kế thừa Bridge-Safe Recent Log Scan (`--recent [N]`), CloudMES (DPAPI + TLS), Sơ đồ 82 Trạm & Tải ZIP:
    - Hỗ trợ để trống ô SN khi đã nhập IP trên Web UI (`RemoteTab`) hoặc truyền `--recent [N]`
      trên Headless CLI (mặc định `10`, dropdown `5/10/15/20/30`, trần cứng `30` log / trạm).
    - Cắt giới hạn ngay trên máy trạm (`find ... | sort -nr | head -n <limit>` trên Linux,

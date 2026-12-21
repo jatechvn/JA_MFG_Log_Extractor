@@ -1,6 +1,14 @@
-# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.9.3
+# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.9.4
 
 Tài liệu hướng dẫn chi tiết các thao tác vận hành, cấu hình kết nối từ xa (Indirect Bridge) và sử dụng công cụ **JA_MFG_Log_Extractor** dành cho kỹ sư kiểm thử (TE), kỹ sư sản xuất (PE), kỹ sư phân tích lỗi (FA) và nhân viên vận hành trạm test.
+
+### Thao tác mới trong v1.9.4
+
+- **Lọc kết quả tìm kiếm tức thì & Tự động tick dòng đầu (`RemoteTab`, `FleetTab`)**:
+  - Gõ từ khóa vào thanh lọc trong khối kết quả (`batchRes` / `scanRes`) để lọc đa từ khóa AND không phân biệt hoa/thường kèm bộ đếm `X / Y`, nút xóa nhanh `×` (`Esc`). Khi có kết quả, hệ thống tự tick **dòng đầu tiên**; nhấn `Enter` ngay trong ô lọc để gọi Extract; `Select all` chỉ chọn các dòng đang hiển thị.
+- **Hệ thống phím tắt nhanh & Bảng tra cứu (`?` / `Ctrl+K`)**:
+  - Toàn cục: `Ctrl+K` (Command Palette có `↑`/`↓`/`Enter`), `Alt+1..5` (đổi tab), `Alt+M` (CloudMES), `Alt+,` (Settings), `Alt+L` (VI/EN/ZH), `Alt+T` (Sáng/Tối), `Alt+P` (Smooth/Lite), `?` (mở bảng phím tắt), `Esc` (đóng modal).
+  - Theo tab Remote / Fleet: `Ctrl+Enter` (Search/Scan), `Alt+Enter` (Extract), `/` hoặc `Alt+F` (focus ô lọc / SN), `Alt+D` (Download All `.zip`); riêng Remote có `Alt+I` (MES Lookup), `Alt+N` (thêm hàng IP–SN), `Alt+X` (Clear), `Alt+V` (Paste Clipboard); riêng Reports có `/` hoặc `Alt+F` (tìm báo cáo), `Alt+R` (Refresh).
 
 ### Thao tác mới trong v1.9.3
 

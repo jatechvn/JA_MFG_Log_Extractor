@@ -1,6 +1,6 @@
 # JA_MFG_Log_Extractor
 
-![Version](https://img.shields.io/badge/version-1.9.3-blue)
+![Version](https://img.shields.io/badge/version-1.9.4-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/license-Proprietary-orange)
@@ -36,7 +36,7 @@
 
 ---
 
-## 🚀 Tính năng nổi bật (v1.9.3)
+## 🚀 Tính năng nổi bật (v1.9.4)
 
 - 🛡 **Bảo mật & Độ tin cậy CloudMES (DPAPI + TLS + Effective Timestamp)**:
   - Di chuyển tệp phiên MES ra `%LOCALAPPDATA%\JA_MFG_Log_Extractor\mes_session.json`, mã hóa DPAPI cho cả `token_enc` và `cookie_enc`, chặn HTTP 403 mọi file/thư mục ẩn trong `/api/reports`, bật xác thực TLS mặc định (`JA_MES_CA_BUNDLE`), chuẩn hóa mốc thời gian hiệu lực và chống ghi đè dòng đang nhập khi tra MES.

@@ -143,7 +143,7 @@ export function HeaderBar({
               style={{ width: `${pillPos.width}px`, transform: `translateX(${pillPos.left}px)` }}
             />
           )}
-          {TABS.map(({ id, labelKey, Icon }) => {
+          {TABS.map(({ id, labelKey, Icon }, idx) => {
             const label = t(lang, labelKey);
             return (
               <button
@@ -151,7 +151,7 @@ export function HeaderBar({
                 ref={(el) => { tabRefs.current[id] = el; }}
                 className={`nav-tab-btn ${activeTab === id ? 'active' : ''}`}
                 onClick={() => onSelectTab(id)}
-                title={label}
+                title={`${label} (Alt+${idx + 1})`}
                 aria-label={label}
                 type="button"
               >
@@ -166,7 +166,7 @@ export function HeaderBar({
           <button
             className="btn btn-sm expand-btn"
             onClick={onOpenPalette}
-            title="Ctrl+K"
+            title={`${t(lang, 'palette')} (Ctrl+K)`}
             aria-label={t(lang, 'palette')}
             type="button"
           >
@@ -178,7 +178,7 @@ export function HeaderBar({
           <button
             className={`btn btn-sm expand-btn ${perf === 'lite' ? 'btn-active' : ''}`}
             onClick={onTogglePerf}
-            title={perf === 'lite' ? t(lang, 'liteOn') : t(lang, 'liteOff')}
+            title={`${perf === 'lite' ? t(lang, 'liteOn') : t(lang, 'liteOff')} (Alt+P)`}
             aria-label="Toggle Lite Performance Mode"
             type="button"
           >
@@ -188,7 +188,7 @@ export function HeaderBar({
           <button
             className="btn btn-sm expand-btn"
             onClick={() => onChangeLang(nextLang(lang))}
-            title={`Language: ${lang.toUpperCase()}`}
+            title={`Language: ${lang.toUpperCase()} (Alt+L)`}
             aria-label={`Language: ${lang.toUpperCase()}`}
             type="button"
           >
@@ -198,7 +198,7 @@ export function HeaderBar({
           <button
             className="btn btn-sm"
             onClick={onToggleTheme}
-            title="Toggle Theme"
+            title="Toggle Theme (Alt+T)"
             aria-label="Toggle Theme"
             type="button"
           >
@@ -209,8 +209,8 @@ export function HeaderBar({
             onClick={onOpenMes}
             title={
               mesStatus?.logged_in
-                ? `${t(lang, 'mesLoggedIn')}: ${mesStatus.account || mesStatus.username}`
-                : t(lang, 'mesLogin')
+                ? `${t(lang, 'mesLoggedIn')}: ${mesStatus.account || mesStatus.username} (Alt+M)`
+                : `${t(lang, 'mesLogin')} (Alt+M)`
             }
             aria-label={t(lang, 'mesTitle')}
             type="button"
@@ -248,7 +248,7 @@ export function HeaderBar({
           <button
             className="btn btn-sm"
             onClick={onOpenSettings}
-            title={t(lang, 'settings')}
+            title={`${t(lang, 'settings')} (Alt+,)`}
             aria-label={t(lang, 'settings')}
             type="button"
           >

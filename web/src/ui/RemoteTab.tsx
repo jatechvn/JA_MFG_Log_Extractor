@@ -12,8 +12,9 @@ import {
 import { Lang, t } from '../i18n/translations';
 import { applyStationPick, previewIpList, previewSnList } from '../utils/rangeParser';
 import { smoothScrollToElement } from '../utils/smoothScroll';
+import { isEditableTarget, matchesTokens } from '../utils/shortcuts';
 import { StationMapGrid, StationPickMode } from './StationMapGrid';
-import { Clipboard, Cloud, Download, Minus, Play, Plus, Search, Trash2 } from './Icons';
+import { Clipboard, Cloud, Download, Minus, Play, Plus, Search, Trash2, X } from './Icons';
 
 const REMOTE_PREFS_KEY = 'ja_remote_prefs_v1';
 const REMOTE_RESULTS_KEY = 'ja_remote_results_v1';
@@ -76,6 +77,72 @@ function loadRemoteResults(): RemoteSavedResults {
   }
 }
 
+function computeDefaultSelectedKeys(res: RemoteBatchSearchResponse, showHidden: boolean): Set<string> {
+  const defaults = new Set<string>();
+  for (const blk of res.hosts) {
+    for (const item of blk.items) {
+      const list = showHidden ? item.all_time_entries : item.entries;
+      if (list.length > 0) {
+        defaults.add(`${blk.host}::${item.sn}::${list[0].remote_path}`);
+      }
+    }
+  }
+  return defaults;
+}
+
+function computeRemoteFiltered(res: RemoteBatchSearchResponse, showHidden: boolean, query: string) {
+  const trimmed = query.trim();
+  const orderedKeys: string[] = [];
+  let totalCount = 0;
+  let matchedCount = 0;
+
+  const hosts = res.hosts
+    .map((blk) => {
+      if (blk.error) {
+        const keepErr = !trimmed || matchesTokens(`${blk.host} ${blk.station?.line || ''} ${blk.station?.octet || ''} ${blk.error}`, trimmed);
+        return keepErr ? blk : null;
+      }
+      const items = blk.items
+        .map((item) => {
+          const rawList = showHidden ? item.all_time_entries : item.entries;
+          totalCount += rawList.length;
+          const mesInfo = blk.mes_info?.[item.sn];
+          const entries = trimmed
+            ? rawList.filter((e) =>
+                matchesTokens(
+                  [
+                    blk.host,
+                    blk.station?.line || '',
+                    blk.station?.octet || '',
+                    item.sn === '*' ? '' : item.sn,
+                    item.found_in_path,
+                    mesInfo?.test_host || '',
+                    mesInfo?.process_code || '',
+                    e.stage,
+                    e.test_result,
+                    e.end_time_str,
+                    e.name,
+                  ].join(' '),
+                  trimmed,
+                ),
+              )
+            : rawList;
+          matchedCount += entries.length;
+          for (const e of entries) {
+            orderedKeys.push(`${blk.host}::${item.sn}::${e.remote_path}`);
+          }
+          if (trimmed && entries.length === 0) return null;
+          return { ...item, displayEntries: entries };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+      if (trimmed && items.length === 0) return null;
+      return { ...blk, items };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+
+  return { hosts, totalCount, matchedCount, orderedKeys };
+}
+
 interface RemoteTabProps {
   lang: Lang;
   lanMode: boolean;
@@ -83,6 +150,7 @@ interface RemoteTabProps {
   stations: StationsPayload | null;
   rows: RemoteTargetRow[];
   activeRowId: string;
+  shortcutsBlocked?: boolean;
   onChangeRows: Dispatch<SetStateAction<RemoteTargetRow[]>>;
   onChangeActiveRowId: (id: string) => void;
   onOpenMes: () => void;
@@ -96,6 +164,7 @@ export function RemoteTab({
   stations,
   rows,
   activeRowId,
+  shortcutsBlocked = false,
   onChangeRows,
   onChangeActiveRowId,
   onOpenMes,
@@ -113,12 +182,17 @@ export function RemoteTab({
 
   const [batchRes, setBatchRes] = useState<RemoteBatchSearchResponse | null>(initSavedRes.batchRes);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set(initSavedRes.selectedKeys));
+  const [resultFilter, setResultFilter] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [mesLookingUp, setMesLookingUp] = useState(false);
   const [lookingUpRowIds, setLookingUpRowIds] = useState<Set<string>>(new Set());
   const lookupSeqRef = useRef(0);
   const resultsCardRef = useRef<HTMLDivElement | null>(null);
   const shouldScrollResultsRef = useRef(false);
+  const resultFilterRef = useRef<HTMLInputElement | null>(null);
+  const ipInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const snInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const pendingFocusRowIdRef = useRef<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
 
   const [jobId, setJobId] = useState<string | null>(null);
@@ -236,9 +310,10 @@ export function RemoteTab({
     onChangeRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   };
 
-  const addRowAfter = (afterId?: string) => {
+  const addRowAfter = (afterId?: string, focusNew = false) => {
     const newId = `row-${Date.now()}-${nextIdRef.current++}`;
     const newRow: RemoteTargetRow = { id: newId, ip: '', sn: '' };
+    if (focusNew) pendingFocusRowIdRef.current = newId;
     onChangeRows((prev) => {
       const idx = afterId ? prev.findIndex((r) => r.id === afterId) : prev.length - 1;
       const next = [...prev];
@@ -247,6 +322,16 @@ export function RemoteTab({
     });
     onChangeActiveRowId(newId);
   };
+
+  useEffect(() => {
+    const pendingId = pendingFocusRowIdRef.current;
+    if (!pendingId) return;
+    const target = mesStatus?.logged_in ? snInputRefs.current[pendingId] : ipInputRefs.current[pendingId];
+    if (target) {
+      pendingFocusRowIdRef.current = null;
+      target.focus();
+    }
+  }, [rows, mesStatus?.logged_in]);
 
   const removeRow = (id: string) => {
     onChangeRows((prev) => {
@@ -277,6 +362,7 @@ export function RemoteTab({
     onChangeActiveRowId('row-1');
     setBatchRes(null);
     setSelectedKeys(new Set());
+    setResultFilter('');
     setResults([]);
     setError(null);
     setShowHidden(false);
@@ -435,6 +521,7 @@ export function RemoteTab({
     setResults([]);
     setBatchRes(null);
     setSelectedKeys(new Set());
+    setResultFilter('');
     setShowHidden(false);
     setJobPct(10);
     setJobPhase('search');
@@ -508,18 +595,34 @@ export function RemoteTab({
     });
   };
 
-  const selectAllVisible = () => {
+  const filteredRemote = useMemo(
+    () => (batchRes ? computeRemoteFiltered(batchRes, showHidden, resultFilter) : null),
+    [batchRes, showHidden, resultFilter],
+  );
+
+  const handleResultFilterChange = (nextQuery: string) => {
+    setResultFilter(nextQuery);
     if (!batchRes) return;
-    const all = new Set<string>();
-    for (const blk of batchRes.hosts) {
-      for (const item of blk.items) {
-        const list = showHidden ? item.all_time_entries : item.entries;
-        for (const e of list) {
-          all.add(`${blk.host}::${item.sn}::${e.remote_path}`);
-        }
-      }
+    if (!nextQuery.trim()) {
+      setSelectedKeys(computeDefaultSelectedKeys(batchRes, showHidden));
+      return;
     }
-    setSelectedKeys(all);
+    const { orderedKeys } = computeRemoteFiltered(batchRes, showHidden, nextQuery);
+    setSelectedKeys(orderedKeys.length > 0 ? new Set([orderedKeys[0]]) : new Set());
+  };
+
+  const handleToggleShowHidden = () => {
+    const nextHidden = !showHidden;
+    setShowHidden(nextHidden);
+    if (batchRes && resultFilter.trim()) {
+      const { orderedKeys } = computeRemoteFiltered(batchRes, nextHidden, resultFilter);
+      setSelectedKeys(orderedKeys.length > 0 ? new Set([orderedKeys[0]]) : new Set());
+    }
+  };
+
+  const selectAllVisible = () => {
+    if (!filteredRemote) return;
+    setSelectedKeys(new Set(filteredRemote.orderedKeys));
   };
 
   const runAction = async (downloadOnly: boolean) => {
@@ -598,6 +701,93 @@ export function RemoteTab({
     results.length > 0 ||
     Boolean(error);
 
+  const shortcutHandlersRef = useRef({
+    search: () => {},
+    extract: () => {},
+    downloadAll: () => {},
+    mesLookup: () => {},
+    addRow: () => {},
+    clearAll: () => {},
+    pasteClipboard: () => {},
+    focusFilter: () => {},
+  });
+
+  shortcutHandlersRef.current = {
+    search: () => {
+      if (!jobId && !mesLookingUp) void handleSearch();
+    },
+    extract: () => {
+      if (batchRes && !jobId && selectedKeys.size > 0) void runAction(false);
+    },
+    downloadAll: () => {
+      if (downloadableFolders.length > 0 && downloadingKey === null) void handleDownloadAll();
+    },
+    mesLookup: () => {
+      if (mesStatus?.logged_in && !jobId && !mesLookingUp) void handleMesLookup();
+    },
+    addRow: () => addRowAfter(activeRowId, true),
+    clearAll: () => {
+      if (!jobId && !mesLookingUp && hasDataToClear) handleClearAll();
+    },
+    pasteClipboard: () => {
+      if (!lanMode && !jobId) void handlePasteClipboard();
+    },
+    focusFilter: () => {
+      if (batchRes && resultFilterRef.current) {
+        resultFilterRef.current.focus();
+        resultFilterRef.current.select();
+      } else {
+        const snEl = snInputRefs.current[activeRowId] || (rows[0] ? snInputRefs.current[rows[0].id] : null);
+        snEl?.focus();
+      }
+    },
+  };
+
+  useEffect(() => {
+    if (shortcutsBlocked) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        shortcutHandlersRef.current.search();
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          shortcutHandlersRef.current.extract();
+          return;
+        }
+        const keyLower = e.key.toLowerCase();
+        if (keyLower === 'f') {
+          e.preventDefault();
+          shortcutHandlersRef.current.focusFilter();
+        } else if (keyLower === 'd') {
+          e.preventDefault();
+          shortcutHandlersRef.current.downloadAll();
+        } else if (keyLower === 'i') {
+          e.preventDefault();
+          shortcutHandlersRef.current.mesLookup();
+        } else if (keyLower === 'n') {
+          e.preventDefault();
+          shortcutHandlersRef.current.addRow();
+        } else if (keyLower === 'x') {
+          e.preventDefault();
+          shortcutHandlersRef.current.clearAll();
+        } else if (keyLower === 'v') {
+          e.preventDefault();
+          shortcutHandlersRef.current.pasteClipboard();
+        }
+        return;
+      }
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !isEditableTarget(e.target)) {
+        e.preventDefault();
+        shortcutHandlersRef.current.focusFilter();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [shortcutsBlocked]);
+
   return (
     <div className="remote-layout">
       <div className="glass-card stack">
@@ -639,12 +829,17 @@ export function RemoteTab({
                 className="btn btn-sm"
                 onClick={handleClearAll}
                 disabled={!hasDataToClear || Boolean(jobId)}
-                title={t(lang, 'clearInputs')}
+                title={`${t(lang, 'clearInputs')} (Alt+X)`}
               >
                 <Trash2 size={14} />
                 <span>{t(lang, 'clearInputs')}</span>
               </button>
-              <button type="button" className="btn btn-sm" onClick={() => addRowAfter()} title={t(lang, 'addRow')}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => addRowAfter(undefined, true)}
+                title={`${t(lang, 'addRow')} (Alt+N)`}
+              >
                 <Plus size={14} />
                 <span>{t(lang, 'addRow')}</span>
               </button>
@@ -672,6 +867,7 @@ export function RemoteTab({
 
                   <div className="target-field-wrap">
                     <input
+                      ref={(el) => { ipInputRefs.current[row.id] = el; }}
                       className="input mono"
                       style={{ padding: '7px 10px' }}
                       value={row.ip}
@@ -717,6 +913,7 @@ export function RemoteTab({
 
                   <div className="target-field-wrap">
                     <input
+                      ref={(el) => { snInputRefs.current[row.id] = el; }}
                       className="input mono"
                       style={{ padding: '7px 10px' }}
                       value={row.sn}
@@ -825,6 +1022,7 @@ export function RemoteTab({
                 <button
                   type="button"
                   className="btn btn-sm"
+                  title={`${t(lang, 'mesLookupBtn')} (Alt+I)`}
                   onClick={() => void handleMesLookup()}
                   disabled={Boolean(jobId) || mesLookingUp}
                 >
@@ -833,7 +1031,12 @@ export function RemoteTab({
                 </button>
               )}
               {!lanMode && (
-                <button type="button" className="btn btn-sm" onClick={() => void handlePasteClipboard()}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  title={`${t(lang, 'clipboard')} (Alt+V)`}
+                  onClick={() => void handlePasteClipboard()}
+                >
                   <Clipboard size={14} />
                   <span>{t(lang, 'clipboard')}</span>
                 </button>
@@ -841,6 +1044,7 @@ export function RemoteTab({
               <button
                 type="button"
                 className="btn btn-primary"
+                title={`${t(lang, 'search')} (Ctrl+Enter)`}
                 onClick={() => void handleSearch()}
                 disabled={Boolean(jobId) || mesLookingUp}
               >
@@ -891,7 +1095,7 @@ export function RemoteTab({
                   <button
                     type="button"
                     className={`btn btn-sm ${showHidden ? 'btn-active' : ''}`}
-                    onClick={() => setShowHidden((v) => !v)}
+                    onClick={handleToggleShowHidden}
                   >
                     {showHidden ? t(lang, 'hideHidden') : `${t(lang, 'showHidden')} (+${totalHidden})`}
                   </button>
@@ -902,12 +1106,68 @@ export function RemoteTab({
                   <Download size={14} />
                   <span>{t(lang, 'downloadRaw')}</span>
                 </button>
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => void runAction(false)} disabled={Boolean(jobId)}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  title={`${t(lang, 'extractSelected')} (Alt+Enter)`}
+                  onClick={() => void runAction(false)}
+                  disabled={Boolean(jobId)}
+                >
                   <Play size={14} />
                   <span>{t(lang, 'extractSelected')} ({selectedKeys.size})</span>
                 </button>
               </div>
             </div>
+
+            {filteredRemote && (
+              <div className="result-filter-bar">
+                <div className="result-filter-input-wrap">
+                  <Search size={14} className="result-filter-icon" />
+                  <input
+                    ref={resultFilterRef}
+                    type="text"
+                    className="input mono result-filter-input"
+                    value={resultFilter}
+                    onChange={(e) => handleResultFilterChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (!jobId && selectedKeys.size > 0) void runAction(false);
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (resultFilter) handleResultFilterChange('');
+                        else e.currentTarget.blur();
+                      }
+                    }}
+                    placeholder={t(lang, 'resultFilterPlaceholder')}
+                    aria-label={t(lang, 'resultFilterPlaceholder')}
+                  />
+                  {resultFilter && (
+                    <button
+                      type="button"
+                      className="result-filter-clear"
+                      title={`${t(lang, 'filterClear')} (Esc)`}
+                      aria-label={t(lang, 'filterClear')}
+                      onClick={() => {
+                        handleResultFilterChange('');
+                        resultFilterRef.current?.focus();
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+                <span className={`pill mono ${resultFilter.trim() && filteredRemote.matchedCount === 0 ? 'pill-warn' : 'pill-info'}`}>
+                  {filteredRemote.matchedCount} / {filteredRemote.totalCount}
+                </span>
+                {resultFilter.trim() && filteredRemote.matchedCount > 0 && (
+                  <span className="pill pill-muted mono" style={{ fontSize: '0.7rem' }}>
+                    {t(lang, 'filterEnterHint')}
+                  </span>
+                )}
+              </div>
+            )}
 
             {batchRes.mes_errors && batchRes.mes_errors.length > 0 && (
               <div className="alert alert-err" style={{ margin: 0, flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
@@ -920,7 +1180,13 @@ export function RemoteTab({
               </div>
             )}
 
-            {batchRes.hosts.map((blk) => (
+            {filteredRemote && resultFilter.trim() && filteredRemote.hosts.length === 0 && (
+              <div className="muted" style={{ padding: '12px 4px', textAlign: 'center', fontSize: '0.84rem' }}>
+                {t(lang, 'filterNoMatches')}
+              </div>
+            )}
+
+            {(filteredRemote?.hosts || []).map((blk) => (
               <div key={blk.host} className="sub-card stack" style={{ gap: 8 }}>
                 <div className="row-between">
                   <div className="row">
@@ -944,7 +1210,9 @@ export function RemoteTab({
                   </div>
                 ) : (
                   blk.items.map((item) => {
-                    const list = showHidden ? item.all_time_entries : item.entries;
+                    const list = 'displayEntries' in item
+                      ? (item as typeof item & { displayEntries: RemoteLogEntryDTO[] }).displayEntries
+                      : (showHidden ? item.all_time_entries : item.entries);
                     const mesInfo = blk.mes_info?.[item.sn];
                     return (
                       <div key={`${blk.host}-${item.sn}`} className="stack" style={{ gap: 5 }}>
@@ -1039,6 +1307,7 @@ export function RemoteTab({
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
+                  title={`${t(lang, 'downloadAllZip')} (Alt+D)`}
                   onClick={() => void handleDownloadAll()}
                   disabled={downloadingKey !== null}
                 >

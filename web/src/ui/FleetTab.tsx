@@ -2,10 +2,61 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ExtractResultDTO, FleetLogHitDTO, FleetScanResult, subscribeJobEvents } from '../services/api';
 import { Lang, t } from '../i18n/translations';
 import { smoothScrollToElement } from '../utils/smoothScroll';
-import { Download, Play, Radar } from './Icons';
+import { isEditableTarget, matchesTokens } from '../utils/shortcuts';
+import { Download, Play, Radar, Search, X } from './Icons';
+
+function computeDefaultFleetKeys(res: FleetScanResult, showHidden: boolean): Set<string> {
+  const def = new Set<string>();
+  for (const item of res.items) {
+    const list = showHidden ? item.all_time_hits : item.hits;
+    if (list.length > 0) {
+      def.add(`${list[0].ip}::${list[0].entry.remote_path}`);
+    }
+  }
+  return def;
+}
+
+function computeFleetFiltered(res: FleetScanResult, showHidden: boolean, query: string) {
+  const trimmed = query.trim();
+  const orderedKeys: string[] = [];
+  let totalCount = 0;
+  let matchedCount = 0;
+
+  const items = res.items
+    .map((item) => {
+      const rawList = showHidden ? item.all_time_hits : item.hits;
+      totalCount += rawList.length;
+      const displayHits = trimmed
+        ? rawList.filter((h) =>
+            matchesTokens(
+              [
+                item.sn,
+                h.ip,
+                h.host_badge,
+                h.entry.stage,
+                h.entry.test_result,
+                h.entry.end_time_str,
+                h.entry.name,
+              ].join(' '),
+              trimmed,
+            ),
+          )
+        : rawList;
+      matchedCount += displayHits.length;
+      for (const h of displayHits) {
+        orderedKeys.push(`${h.ip}::${h.entry.remote_path}`);
+      }
+      if (trimmed && displayHits.length === 0) return null;
+      return { ...item, displayHits };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+
+  return { items, totalCount, matchedCount, orderedKeys };
+}
 
 interface FleetTabProps {
   lang: Lang;
+  shortcutsBlocked?: boolean;
   onOpenReportFolder: (folderName: string) => void;
 }
 
@@ -18,7 +69,7 @@ const SCOPES = [
   { id: 'line4', label: 'Line 4 (Wait)' },
 ];
 
-export function FleetTab({ lang, onOpenReportFolder }: FleetTabProps) {
+export function FleetTab({ lang, shortcutsBlocked = false, onOpenReportFolder }: FleetTabProps) {
   const [scope, setScope] = useState('all');
   const [sn, setSn] = useState('');
   const [allLogs, setAllLogs] = useState(false);
@@ -29,11 +80,14 @@ export function FleetTab({ lang, onOpenReportFolder }: FleetTabProps) {
   const [progress, setProgress] = useState<{ scanned: number; total: number; matched: number; phase: string } | null>(null);
   const [scanRes, setScanRes] = useState<FleetScanResult | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [resultFilter, setResultFilter] = useState('');
   const [extractRes, setExtractRes] = useState<ExtractResultDTO[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const resultsCardRef = useRef<HTMLDivElement | null>(null);
   const shouldScrollRef = useRef(false);
+  const resultFilterRef = useRef<HTMLInputElement | null>(null);
+  const snInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (shouldScrollRef.current && extractRes.length > 0) {
@@ -85,6 +139,8 @@ export function FleetTab({ lang, onOpenReportFolder }: FleetTabProps) {
   const handleScan = async () => {
     setError(null);
     setScanRes(null);
+    setSelectedKeys(new Set());
+    setResultFilter('');
     setExtractRes([]);
     setShowHidden(false);
     setProgress({ scanned: 0, total: 0, matched: 0, phase: 'scan' });
@@ -172,6 +228,96 @@ export function FleetTab({ lang, onOpenReportFolder }: FleetTabProps) {
     }
   };
 
+  const filteredFleet = useMemo(
+    () => (scanRes ? computeFleetFiltered(scanRes, showHidden, resultFilter) : null),
+    [scanRes, showHidden, resultFilter],
+  );
+
+  const handleResultFilterChange = (nextQuery: string) => {
+    setResultFilter(nextQuery);
+    if (!scanRes) return;
+    if (!nextQuery.trim()) {
+      setSelectedKeys(computeDefaultFleetKeys(scanRes, showHidden));
+      return;
+    }
+    const { orderedKeys } = computeFleetFiltered(scanRes, showHidden, nextQuery);
+    setSelectedKeys(orderedKeys.length > 0 ? new Set([orderedKeys[0]]) : new Set());
+  };
+
+  const handleToggleShowHidden = () => {
+    const nextHidden = !showHidden;
+    setShowHidden(nextHidden);
+    if (scanRes && resultFilter.trim()) {
+      const { orderedKeys } = computeFleetFiltered(scanRes, nextHidden, resultFilter);
+      setSelectedKeys(orderedKeys.length > 0 ? new Set([orderedKeys[0]]) : new Set());
+    }
+  };
+
+  const selectAllVisible = () => {
+    if (!filteredFleet) return;
+    setSelectedKeys(new Set(filteredFleet.orderedKeys));
+  };
+
+  const shortcutHandlersRef = useRef({
+    scan: () => {},
+    extract: () => {},
+    downloadAll: () => {},
+    focusFilter: () => {},
+  });
+
+  shortcutHandlersRef.current = {
+    scan: () => {
+      if (!jobId) void handleScan();
+    },
+    extract: () => {
+      if (scanRes && !jobId && selectedKeys.size > 0) void runExtract(false);
+    },
+    downloadAll: () => {
+      if (downloadableFolders.length > 0 && downloadingKey === null) void handleDownloadAll();
+    },
+    focusFilter: () => {
+      if (scanRes && resultFilterRef.current) {
+        resultFilterRef.current.focus();
+        resultFilterRef.current.select();
+      } else {
+        snInputRef.current?.focus();
+      }
+    },
+  };
+
+  useEffect(() => {
+    if (shortcutsBlocked) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        shortcutHandlersRef.current.scan();
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          shortcutHandlersRef.current.extract();
+          return;
+        }
+        const keyLower = e.key.toLowerCase();
+        if (keyLower === 'f') {
+          e.preventDefault();
+          shortcutHandlersRef.current.focusFilter();
+        } else if (keyLower === 'd') {
+          e.preventDefault();
+          shortcutHandlersRef.current.downloadAll();
+        }
+        return;
+      }
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !isEditableTarget(e.target)) {
+        e.preventDefault();
+        shortcutHandlersRef.current.focusFilter();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [shortcutsBlocked]);
+
   const pct = progress && progress.total > 0 ? Math.round((progress.scanned / progress.total) * 100) : 0;
 
   return (
@@ -204,13 +350,19 @@ export function FleetTab({ lang, onOpenReportFolder }: FleetTabProps) {
             <label className="field-label">{t(lang, 'snLabel')}</label>
             <div className="row" style={{ flexWrap: 'nowrap' }}>
               <input
+                ref={snInputRef}
                 className="input mono"
                 value={sn}
                 onChange={(e) => setSn(e.target.value)}
                 placeholder="1VAD4YB005, SGFVN..."
                 onKeyDown={(e) => e.key === 'Enter' && handleScan()}
               />
-              <button className="btn btn-primary" onClick={handleScan} disabled={Boolean(jobId)}>
+              <button
+                className="btn btn-primary"
+                title={`${t(lang, 'search')} (Ctrl+Enter)`}
+                onClick={handleScan}
+                disabled={Boolean(jobId)}
+              >
                 <Radar size={15} />
                 <span>{t(lang, 'search')}</span>
               </button>
@@ -258,8 +410,14 @@ export function FleetTab({ lang, onOpenReportFolder }: FleetTabProps) {
             <div className="row-between">
               <div className="row">
                 <strong className="mono">{scanRes.scope_desc}</strong>
+                <button type="button" className="btn btn-sm" onClick={selectAllVisible}>
+                  {t(lang, 'selectAll')}
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => setSelectedKeys(new Set())}>
+                  {t(lang, 'clearSel')}
+                </button>
                 {scanRes.items.some((i) => i.hidden_count > 0) && (
-                  <button className={`btn btn-sm ${showHidden ? 'btn-active' : ''}`} onClick={() => setShowHidden((v) => !v)}>
+                  <button className={`btn btn-sm ${showHidden ? 'btn-active' : ''}`} onClick={handleToggleShowHidden}>
                     {showHidden ? t(lang, 'hideHidden') : `${t(lang, 'showHidden')} (+${scanRes.items.reduce((a, b) => a + b.hidden_count, 0)})`}
                   </button>
                 )}
@@ -268,14 +426,75 @@ export function FleetTab({ lang, onOpenReportFolder }: FleetTabProps) {
                 <button className="btn btn-sm" onClick={() => runExtract(true)} disabled={Boolean(jobId)}>
                   <Download size={14} /><span>{t(lang, 'downloadRaw')}</span>
                 </button>
-                <button className="btn btn-primary btn-sm" onClick={() => runExtract(false)} disabled={Boolean(jobId)}>
+                <button
+                  className="btn btn-primary btn-sm"
+                  title={`${t(lang, 'extractSelected')} (Alt+Enter)`}
+                  onClick={() => runExtract(false)}
+                  disabled={Boolean(jobId)}
+                >
                   <Play size={14} /><span>{t(lang, 'extractSelected')} ({selectedKeys.size})</span>
                 </button>
               </div>
             </div>
 
-            {scanRes.items.map((item) => {
-              const list = showHidden ? item.all_time_hits : item.hits;
+            {filteredFleet && (
+              <div className="result-filter-bar">
+                <div className="result-filter-input-wrap">
+                  <Search size={14} className="result-filter-icon" />
+                  <input
+                    ref={resultFilterRef}
+                    type="text"
+                    className="input mono result-filter-input"
+                    value={resultFilter}
+                    onChange={(e) => handleResultFilterChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (!jobId && selectedKeys.size > 0) void runExtract(false);
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (resultFilter) handleResultFilterChange('');
+                        else e.currentTarget.blur();
+                      }
+                    }}
+                    placeholder={t(lang, 'resultFilterPlaceholder')}
+                    aria-label={t(lang, 'resultFilterPlaceholder')}
+                  />
+                  {resultFilter && (
+                    <button
+                      type="button"
+                      className="result-filter-clear"
+                      title={`${t(lang, 'filterClear')} (Esc)`}
+                      aria-label={t(lang, 'filterClear')}
+                      onClick={() => {
+                        handleResultFilterChange('');
+                        resultFilterRef.current?.focus();
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+                <span className={`pill mono ${resultFilter.trim() && filteredFleet.matchedCount === 0 ? 'pill-warn' : 'pill-info'}`}>
+                  {filteredFleet.matchedCount} / {filteredFleet.totalCount}
+                </span>
+                {resultFilter.trim() && filteredFleet.matchedCount > 0 && (
+                  <span className="pill pill-muted mono" style={{ fontSize: '0.7rem' }}>
+                    {t(lang, 'filterEnterHint')}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {filteredFleet && resultFilter.trim() && filteredFleet.items.length === 0 && (
+              <div className="muted" style={{ padding: '12px 4px', textAlign: 'center', fontSize: '0.84rem' }}>
+                {t(lang, 'filterNoMatches')}
+              </div>
+            )}
+
+            {(filteredFleet?.items || []).map((item) => {
+              const list = item.displayHits;
               return (
                 <div key={item.sn} className="table-wrap">
                   <table className="data-table">
@@ -319,6 +538,7 @@ export function FleetTab({ lang, onOpenReportFolder }: FleetTabProps) {
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
+                title={`${t(lang, 'downloadAllZip')} (Alt+D)`}
                 disabled={downloadingKey !== null}
                 onClick={() => void handleDownloadAll()}
               >

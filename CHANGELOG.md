@@ -7,6 +7,22 @@ và tuân thủ chuẩn [Semantic Versioning](https://semver.org/lang/vi/).
 
 ---
 
+## [v1.9.4] - 2026-12-21
+
+### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)
+- **Lọc kết quả Search tức thì & Tự động tick dòng đầu ([web/src/ui/RemoteTab.tsx](web/src/ui/RemoteTab.tsx), [web/src/ui/FleetTab.tsx](web/src/ui/FleetTab.tsx))**:
+  - Thêm thanh lọc client-side đa từ khóa AND (`matchesTokens`) kèm bộ đếm `X / Y`, nút xóa nhanh `×` (`Esc`), gợi ý `Enter`, ẩn nhóm không khớp khi đang lọc và `Select all` chỉ chọn các dòng đang hiển thị.
+  - Xử lý tường minh trong `handleResultFilterChange` / `handleToggleShowHidden` (không dùng `useEffect` ghi đè `selectedKeys`): gõ lọc có kết quả → tự tick **dòng đầu tiên**; 0 khớp → xóa chọn; xóa lọc → khôi phục dòng mới nhất mỗi host/item; nhấn `Enter` trong ô lọc → gọi Extract trực tiếp.
+- **Hệ thống phím tắt nhanh & Modal tra cứu ([web/src/utils/shortcuts.ts](web/src/utils/shortcuts.ts), [web/src/ui/ShortcutsModal.tsx](web/src/ui/ShortcutsModal.tsx), [web/src/App.tsx](web/src/App.tsx), [web/src/ui/CommandPaletteModal.tsx](web/src/ui/CommandPaletteModal.tsx), [web/src/ui/HeaderBar.tsx](web/src/ui/HeaderBar.tsx), [web/src/ui/ReportsTab.tsx](web/src/ui/ReportsTab.tsx))**:
+  - Toàn cục: `Ctrl+K` (nâng cấp `↑`/`↓`/`Enter` + mục MES & Shortcuts), `Alt+1..5` (đổi tab), `Alt+M` (CloudMES), `Alt+,` (Settings), `Alt+L` (VI/EN/ZH), `Alt+T` (Sáng/Tối), `Alt+P` (Smooth/Lite), `?` (Shortcuts modal), `Esc` (chỉ chặn khi có modal đang mở).
+  - Tab Remote/Fleet: `Ctrl+Enter` (Search/Scan), `Alt+Enter` (Extract), `/` hoặc `Alt+F` (focus ô lọc/SN), `Alt+D` (Download All `.zip`); riêng Remote có `Alt+I`, `Alt+N`, `Alt+X`, `Alt+V`; tab Reports có `/` hoặc `Alt+F` và `Alt+R`.
+  - Bổ sung đầy đủ key đa ngôn ngữ `VI / EN / ZH` trong [web/src/i18n/translations.ts](web/src/i18n/translations.ts) và styling trong [web/src/styles/chrome.css](web/src/styles/chrome.css).
+
+### 📦 Phát hành
+- Đồng bộ phiên bản `v1.9.4` trên toàn bộ mã nguồn, launcher, tài liệu hướng dẫn và bản đóng gói phát hành `dist/`.
+
+---
+
 ## [v1.9.3] - 2026-12-19
 
 ### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)

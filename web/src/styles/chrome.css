@@ -596,13 +596,100 @@
   text-align: left;
 }
 
-.palette-item:hover { background: var(--row-hover); }
+.palette-item:hover,
+.palette-item.active { background: var(--row-hover); }
+
+/* Search Results Filter Bar */
+.result-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.result-filter-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  align-items: center;
+}
+
+.result-filter-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.result-filter-input {
+  width: 100%;
+  padding: 6px 30px 6px 30px;
+  font-size: 0.8rem;
+}
+
+.result-filter-clear {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.result-filter-clear:hover {
+  background: var(--row-hover);
+  color: var(--text-main);
+}
+
+/* Shortcuts Cheatsheet Modal */
+.shortcuts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+}
+
+.shortcuts-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--sub-card-bg);
+  border: 1px solid var(--card-border);
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.8rem;
+}
+
+.shortcut-desc {
+  color: var(--text-main);
+}
+
+.shortcut-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
 
 @media (max-width: 1120px) {
   .remote-layout, .reports-layout { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
   .station-lines-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shortcuts-grid { grid-template-columns: 1fr; }
 }
 
 @keyframes resultsCardPulse {

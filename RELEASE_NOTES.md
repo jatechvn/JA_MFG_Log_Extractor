@@ -1,20 +1,18 @@
-TAG=v1.9.3
-TITLE=JA_MFG_Log_Extractor v1.9.3 — Quét log mới nhất chỉ cần IP (Bridge-Safe Recent Log Scan, --recent)
+TAG=v1.9.4
+TITLE=JA_MFG_Log_Extractor v1.9.4 — Lọc kết quả tìm kiếm tức thì, tự tick dòng đầu & Hệ thống phím tắt nhanh
 BODY=
-## JA_MFG_Log_Extractor v1.9.3 — Bridge-Safe IP-Only Recent Log Scan
+## JA_MFG_Log_Extractor v1.9.4 — Search Results Filter, Auto-Tick 1st Match & Keyboard Shortcuts
 
-Bản phát hành **v1.9.3** bổ sung tính năng **Quét log mới nhất chỉ cần IP (`--recent [N]`)** an toàn cho Jump-Host Bridge, cho phép tìm nhanh các lượt chạy mới nhất trên máy trạm mà không cần nhập trước Serial Number.
+Bản phát hành **v1.9.4** bổ sung **thanh lọc kết quả tức thì (`matchesTokens`) kèm tự động tick dòng đầu tiên** trên `RemoteTab`/`FleetTab` và **hệ thống phím tắt nhanh toàn cục + theo từng tab** (`?` / `Ctrl+K`), giúp thao tác sản xuất nhanh hơn trên Web UI mà không thêm thư viện nặng.
 
-### 🌟 Điểm nổi bật trong v1.9.3:
-- **Backend & CLI (`module/remote_commands.py`, `module/remote_fetcher.py`, `module/remote_workflow.py`, `module/web_handlers_work.py`, `extract_mfg_logs.py`)**:
-  - Thêm `build_linux_recent_command()` và `build_windows_recent_command()`: cắt số lượng ngay trên máy trạm **trước khi** đọc metadata PASS/FAIL/RUN để tránh tràn Jump-Host Bridge.
-  - Giới hạn an toàn: mặc định `10` log mới nhất / trạm (`5/10/15/20/30`, trần cứng `30`), tối đa `10` trạm / lượt khi để trống SN (vượt → HTTP 400), và `max_workers <= 4` khi đi qua Bridge.
-  - Thêm `find_recent_entries()`, `search_remote_recent_runs()`, tự tách SN thật từ tên gói / nội dung log khi `sn_query="*"` ở cả Extract và Download Raw ZIP.
-  - Bổ sung cờ CLI `--recent [N]` (mặc định `10`).
-- **Giao diện Web UI (`web/src/ui/RemoteTab.tsx`, `web/src/i18n/translations.ts`, `web/src/services/api.ts`)**:
-  - Cho phép để trống ô SN khi đã nhập IP (hiện gợi ý `Recent Scan: N log mới nhất / trạm`), thêm dropdown `Recent: 5/10/15/20/30` (lưu `localStorage`), hiển thị badge `Recent Station Logs (N)`, tự tick **1 log mới nhất**.
-- **Bộ Kiểm Thử Toàn Diện (183/183 Unit Tests Pass + Vite Build)**:
-  - Bổ sung `tests/test_remote_recent_scan.py` và `test_remote_batch_search_ip_only_recent_and_bridge_guard`; toàn bộ 183 unit tests đạt 100% OK.
+### 🌟 Điểm nổi bật trong v1.9.4:
+- **Lọc kết quả Search & Tự tick dòng đầu (`RemoteTab.tsx`, `FleetTab.tsx`)**:
+  - Lọc đa từ khóa AND không phân biệt hoa/thường kèm bộ đếm `X / Y`, nút xóa nhanh `×` (`Esc`), `Select all` chỉ chọn dòng đang hiển thị.
+  - Gõ lọc có kết quả → tự tick **dòng đầu tiên**; 0 khớp → xóa chọn; xóa lọc → khôi phục tick dòng mới nhất; nhấn `Enter` ngay trong ô lọc → gọi Extract trực tiếp.
+- **Hệ thống phím tắt nhanh & Modal tra cứu (`shortcuts.ts`, `ShortcutsModal.tsx`, `App.tsx`, `CommandPaletteModal.tsx`)**:
+  - Toàn cục: `Ctrl+K` (hỗ trợ `↑`/`↓`/`Enter`), `Alt+1..5` (đổi tab), `Alt+M` (CloudMES), `Alt+,` (Settings), `Alt+L` (VI/EN/ZH), `Alt+T` (Sáng/Tối), `Alt+P` (Smooth/Lite), `?` (bảng phím tắt), `Esc`.
+  - Theo tab Remote/Fleet: `Ctrl+Enter` (Search/Scan), `Alt+Enter` (Extract), `/` hoặc `Alt+F`, `Alt+D`, cùng `Alt+I`, `Alt+N`, `Alt+X`, `Alt+V` (Remote) và `Alt+R` (Reports).
+- **Đa ngôn ngữ VI / EN / ZH**: Phủ đầy đủ chuỗi dịch cho bộ lọc và phím tắt (0 chuỗi tiếng Việt fix cứng trong `web/src/ui/*.tsx`).
 
 ### Cài đặt & Sử dụng:
-Giải nén gói `JA_MFG_Log_Extractor_v1.9.3_Windows_x64.zip`, sao chép `config_sample.json` thành `config.json` nếu chưa có, và nhấp đúp `Chay_Tool_Log.bat` để mở Web UI hoặc truyền cờ Headless CLI (`--recent [N]`) qua dòng lệnh.
+Giải nén gói `JA_MFG_Log_Extractor_v1.9.4_Windows_x64.zip`, sao chép `config_sample.json` thành `config.json` nếu chưa có, và nhấp đúp `Chay_Tool_Log.bat` để mở Web UI hoặc truyền cờ Headless CLI qua dòng lệnh.
