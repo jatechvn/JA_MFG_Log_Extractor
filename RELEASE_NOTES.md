@@ -1,18 +1,20 @@
-TAG=v1.9.4
-TITLE=JA_MFG_Log_Extractor v1.9.4 — Lọc kết quả tìm kiếm tức thì, tự tick dòng đầu & Hệ thống phím tắt nhanh
+TAG=v1.9.5
+TITLE=JA_MFG_Log_Extractor v1.9.5 — Bản đồ trạm BFT Line 6 (40 hosts, CTP | BFT Line 6)
 BODY=
-## JA_MFG_Log_Extractor v1.9.4 — Search Results Filter, Auto-Tick 1st Match & Keyboard Shortcuts
+## JA_MFG_Log_Extractor v1.9.5 — BFT Line 6 Station Map (40 hosts)
 
-Bản phát hành **v1.9.4** bổ sung **thanh lọc kết quả tức thì (`matchesTokens`) kèm tự động tick dòng đầu tiên** trên `RemoteTab`/`FleetTab` và **hệ thống phím tắt nhanh toàn cục + theo từng tab** (`?` / `Ctrl+K`), giúp thao tác sản xuất nhanh hơn trên Web UI mà không thêm thư viện nặng.
+Bản phát hành **v1.9.5** bổ sung **Bản đồ trạm BFT Line 6 (`bft-line-map`, 40 hosts `.11–.55`)** trên cả backend Python, CLI Fleet Scan và giao diện Web UI với bộ chuyển tab **`CTP (L1–4) | BFT Line 6`**.
 
-### 🌟 Điểm nổi bật trong v1.9.4:
-- **Lọc kết quả Search & Tự tick dòng đầu (`RemoteTab.tsx`, `FleetTab.tsx`)**:
-  - Lọc đa từ khóa AND không phân biệt hoa/thường kèm bộ đếm `X / Y`, nút xóa nhanh `×` (`Esc`), `Select all` chỉ chọn dòng đang hiển thị.
-  - Gõ lọc có kết quả → tự tick **dòng đầu tiên**; 0 khớp → xóa chọn; xóa lọc → khôi phục tick dòng mới nhất; nhấn `Enter` ngay trong ô lọc → gọi Extract trực tiếp.
-- **Hệ thống phím tắt nhanh & Modal tra cứu (`shortcuts.ts`, `ShortcutsModal.tsx`, `App.tsx`, `CommandPaletteModal.tsx`)**:
-  - Toàn cục: `Ctrl+K` (hỗ trợ `↑`/`↓`/`Enter`), `Alt+1..5` (đổi tab), `Alt+M` (CloudMES), `Alt+,` (Settings), `Alt+L` (VI/EN/ZH), `Alt+T` (Sáng/Tối), `Alt+P` (Smooth/Lite), `?` (bảng phím tắt), `Esc`.
-  - Theo tab Remote/Fleet: `Ctrl+Enter` (Search/Scan), `Alt+Enter` (Extract), `/` hoặc `Alt+F`, `Alt+D`, cùng `Alt+I`, `Alt+N`, `Alt+X`, `Alt+V` (Remote) và `Alt+R` (Reports).
-- **Đa ngôn ngữ VI / EN / ZH**: Phủ đầy đủ chuỗi dịch cho bộ lọc và phím tắt (0 chuỗi tiếng Việt fix cứng trong `web/src/ui/*.tsx`).
+### 🌟 Điểm nổi bật trong v1.9.5:
+- **Backend & CLI (`module/ip_utils.py`, `module/web_handlers_system.py`, `module/fleet_engine.py`)**:
+  - Giữ nguyên 82 trạm CTP mặc định; bổ sung `BFT_STATION_LINES` (`R01–R11` [21] & `R12–R22` [19], tổng 40 trạm `.11–.55`, đánh dấu ô khuyết `.47 / fvnmbft37` và `.49 / fvnmbft39`), `get_bft_station_lookup()`.
+  - Sửa `parse_testhost_to_ip()` áp dụng quy tắc `+10` cho hostname BFT ngắn (`fvnmbft01 -> .11`, `fvnmbft45 -> .55`, `bft25 -> .35`), giữ nguyên `fvnmbft11611 -> .11`.
+  - Mở rộng `GET /api/system/stations` (`bft_lines` / `bft_total_stations` / `bft_active_stations`) và bổ sung scope `bft` / `bft6` / `line6` / `l6` / `bft-line6` (40 IP) trong `resolve_fleet_target_ips()`.
+- **Web UI (`StationMapGrid.tsx`, `RemoteTab.tsx`, `FleetTab.tsx`, `translations.ts`, `chrome.css`)**:
+  - Bộ chuyển tab **`CTP (L1–4) | BFT Line 6`** (lưu `localStorage`, hiện chấm đếm IP đã chọn ở tab còn lại), Click / `Ctrl+Click` / `Shift+Click`, legend riêng và nút chọn nhanh scope **`BFT (Line 6)`** trong `FleetTab`.
+  - Đầy đủ key đa ngôn ngữ `VI / EN / ZH`.
+- **Kiểm thử (183/183 Unit Tests Pass + Vite Build)**:
+  - Cập nhật `test_fleet_scanner.py`, `test_mes_client.py`, `test_smart_features.py`, `test_web_api.py`; 183 unit tests đạt 100% OK.
 
 ### Cài đặt & Sử dụng:
-Giải nén gói `JA_MFG_Log_Extractor_v1.9.4_Windows_x64.zip`, sao chép `config_sample.json` thành `config.json` nếu chưa có, và nhấp đúp `Chay_Tool_Log.bat` để mở Web UI hoặc truyền cờ Headless CLI qua dòng lệnh.
+Giải nén gói `JA_MFG_Log_Extractor_v1.9.5_Windows_x64.zip`, sao chép `config_sample.json` thành `config.json` nếu chưa có, và nhấp đúp `Chay_Tool_Log.bat` để mở Web UI hoặc truyền cờ Headless CLI (`--fleet-scan bft`) qua dòng lệnh.

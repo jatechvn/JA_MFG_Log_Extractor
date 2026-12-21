@@ -71,6 +71,20 @@ class FleetScannerTest(unittest.TestCase):
         juno, _ = resolve_fleet_target_ips("juno")
         self.assertEqual(juno, ["172.19.116.161", "172.19.116.162"])
 
+        bft, bft_desc = resolve_fleet_target_ips("bft")
+        self.assertEqual(len(bft), 40)
+        self.assertIn("40", bft_desc)
+        self.assertIn("172.19.116.11", bft)
+        self.assertIn("172.19.116.21", bft)
+        self.assertIn("172.19.116.55", bft)
+        self.assertNotIn("172.19.116.18", bft)
+        self.assertNotIn("172.19.116.47", bft)
+        self.assertNotIn("172.19.116.49", bft)
+        bft_l6, _ = resolve_fleet_target_ips("line6")
+        self.assertEqual(bft_l6, bft)
+        bft_combo, _ = resolve_fleet_target_ips("l6, juno")
+        self.assertEqual(len(bft_combo), 42)
+
         rng, _ = resolve_fleet_target_ips("172-175")
         self.assertEqual(
             rng,

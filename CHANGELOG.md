@@ -7,6 +7,24 @@ và tuân thủ chuẩn [Semantic Versioning](https://semver.org/lang/vi/).
 
 ---
 
+## [v1.9.5] - 2026-12-21
+
+### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)
+- **Bản đồ trạm BFT Line 6 (`bft-line-map`, 40 hosts)**:
+  - Backend ([module/ip_utils.py](module/ip_utils.py), [module/web_handlers_system.py](module/web_handlers_system.py), [module/fleet_engine.py](module/fleet_engine.py)): giữ nguyên 82 trạm CTP mặc định; bổ sung `BFT_ABSENT_OCTETS` (`.47 / fvnmbft37`, `.49 / fvnmbft39`), `BFT_STATION_LINES` (2 khối `R01–R11` [21] & `R12–R22` [19], tổng **40 trạm** `.11–.55`), `get_bft_station_lookup()`, `get_station_lookup(..., include_bft=True)` và mở rộng `get_station_line_info()` tra cứu cả CTP lẫn BFT.
+  - Sửa `parse_testhost_to_ip()` áp dụng quy tắc `+10` cho hostname BFT ngắn (`fvnmbft01 -> .11`, `fvnmbft11 -> .21`, `fvnmbft45 -> .55`, `bft25 -> .35`), giữ nguyên `fvnmbft11611 -> .11`.
+  - Mở rộng `GET /api/system/stations` thêm `bft_lines` / `bft_total_stations` / `bft_active_stations` (`40`/`40`).
+  - Bổ sung scope `bft` / `bft6` / `line6` / `l6` / `bft-line6` trong `resolve_fleet_target_ips()` (40 IP, tự bỏ qua `.18/.19/.20`, `.47`, `.49`) và badge `BFT .NN` trong `_short_line_code()`.
+  - Web UI ([api.ts](web/src/services/api.ts), [translations.ts](web/src/i18n/translations.ts), [chrome.css](web/src/styles/chrome.css), [StationMapGrid.tsx](web/src/ui/StationMapGrid.tsx), [RemoteTab.tsx](web/src/ui/RemoteTab.tsx), [FleetTab.tsx](web/src/ui/FleetTab.tsx)): thêm bộ chuyển tab **`CTP (L1–4) | BFT Line 6`** (lưu `localStorage`, hiện chấm đếm IP ở tab còn lại), Click / `Ctrl+Click` / `Shift+Click`, nút chọn nhanh scope **`BFT (Line 6)`**, legend riêng và đầy đủ key `VI / EN / ZH`.
+
+### 🧪 Kiểm thử Tự động & Chất lượng (Testing & Quality)
+- Cập nhật [tests/test_fleet_scanner.py](tests/test_fleet_scanner.py), [tests/test_mes_client.py](tests/test_mes_client.py), [tests/test_smart_features.py](tests/test_smart_features.py), [tests/test_web_api.py](tests/test_web_api.py); toàn bộ 183 unit tests đạt 100% OK, `vite build` sạch.
+
+### 📦 Phát hành
+- Đồng bộ phiên bản `v1.9.5` trên toàn bộ mã nguồn, launcher, tài liệu hướng dẫn và bản đóng gói phát hành `dist/`.
+
+---
+
 ## [v1.9.4] - 2026-12-21
 
 ### 🚀 Nâng cấp & Tính năng mới (Features & Enhancements)

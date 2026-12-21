@@ -724,3 +724,27 @@
 - **Bộ Kiểm Thử Toàn Diện**: 183 unit tests đạt 100% pass (`38.066s`), `npm run build` (`web/`) sạch (`453ms`, bundle `282.26 kB`), `compileall` sạch, CLI `--help` pass.
 - **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.9.4_Windows_x64.zip` (`29,596,946` bytes, SHA-256 `d5f1b0807005418906d26bc17bb37cc0c27cfe2c34c04da67853c8bd7bff9e4c`), cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập (`C:\Temp\test_staging_v194`) vượt qua hoàn toàn.
 - **Tài liệu & Đồng bộ**: Đồng bộ `v1.9.4` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `web/package.json`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình `config.json` và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.
+
+## BFT Line 6 Station Map (`bft-line-map`, 40 hosts) — 2026-12-21
+
+- **Backend (`module/ip_utils.py`, `module/web_handlers_system.py`, `module/fleet_engine.py`)**:
+  - Giữ nguyên `STATION_LINES` (82 trạm CTP) và `get_station_lookup()` mặc định trả 82 trạm CTP để bảo toàn tương thích ngược.
+  - Bổ sung `BFT_ABSENT_OCTETS` (`.47 / fvnmbft37`, `.49 / fvnmbft39`), `BFT_STATION_LINES` (2 khối 11 hàng `R01–R11` [21] và `R12–R22` [19], tổng **40 trạm** `.11–.55`), `get_bft_station_lookup()`, và `get_station_lookup(..., include_bft=True)`.
+  - Mở rộng `get_station_line_info()` tra cứu cả CTP và BFT (`BFT Line 6`, `fvnmbftNN`).
+  - Sửa `parse_testhost_to_ip()` áp dụng đúng quy tắc `+10` cho hostname BFT ngắn (`fvnmbft01 -> .11`, `fvnmbft11 -> .21`, `fvnmbft45 -> .55`, `bft25 -> .35`), giữ nguyên `fvnmbft11611 -> .11`.
+  - Mở rộng `GET /api/system/stations` giữ nguyên `lines`/`total_stations`/`active_stations` (`82`/`54`) và bổ sung `bft_lines`/`bft_total_stations`/`bft_active_stations` (`40`/`40`).
+  - Bổ sung scope `bft` / `bft6` / `line6` / `l6` / `bft-line6` trong `resolve_fleet_target_ips()` (trả đúng 40 IP, tự bỏ qua `.18/.19/.20`, `.47`, `.49`) và badge `BFT .NN` trong `_short_line_code()`.
+- **Web Frontend (`api.ts`, `translations.ts`, `chrome.css`, `StationMapGrid.tsx`, `RemoteTab.tsx`, `FleetTab.tsx`)**:
+  - Thêm bộ chuyển tab **`CTP (L1–4) | BFT Line 6`** (lưu `localStorage` `ja_station_map_kind_v1`, hiện chấm đếm IP đã chọn ở tab còn lại).
+  - BFT hiển thị 2 khối cột `R01–R11` | `R12–R22`, mỗi ô hiện `bftNN` + `.oct4`, hỗ trợ đầy đủ Click / `Ctrl+Click` / `Shift+Click`, đánh dấu ô trống/khuyết `.47` & `.49`, legend riêng và đầy đủ key `VI / EN / ZH`.
+  - Thêm nút chọn nhanh scope **`BFT (Line 6)`** trong `FleetTab.tsx`.
+- **Verification**: `py_compile` pass; `cd web; npm run build` (`tsc --noEmit && vite build`) pass (`453ms`, CSS `22.39 kB`, JS `286.21 kB`); quét `web/src/ui/*.tsx` còn 0 chuỗi tiếng Việt fix cứng (7 hit đều là ký tự `×`); `python -B -m unittest discover -s tests` → **183/183 OK** (`38.525s`).
+- **Phạm vi chưa kiểm tra**: Chưa mở kiểm tra trực tiếp trên trình duyệt Chrome port 9222, chưa chạy SSH 3-hop qua `172.19.116.99` và chưa đóng gói phát hành `build.bat` / `dist/`.
+
+## Release v1.9.5 — 2026-12-21
+
+- **Phát hành v1.9.5 — Bản đồ trạm BFT Line 6 (`bft-line-map`, 40 hosts `.11–.55`)**:
+  - Đồng bộ [module/ip_utils.py](../module/ip_utils.py), [module/fleet_engine.py](../module/fleet_engine.py), [module/web_handlers_system.py](../module/web_handlers_system.py), tests (`test_fleet_scanner.py`, `test_mes_client.py`, `test_smart_features.py`, `test_web_api.py`) và Web UI (`api.ts`, `translations.ts`, `chrome.css`, `StationMapGrid.tsx`, `RemoteTab.tsx`, `FleetTab.tsx`).
+- **Bộ Kiểm Thử Toàn Diện**: 183 unit tests đạt 100% pass (`38.047s`), `npm run build` (`web/`) sạch (`445ms`, CSS `22.39 kB`, JS `286.21 kB`), `compileall` sạch, CLI `--help` pass.
+- **Đóng gói Phát hành**: Đóng gói `dist/JA_MFG_Log_Extractor_v1.9.5_Windows_x64.zip` (`29,600,785` bytes, SHA-256 `2e76e4d605cf2b4e11656952048b52d2cb0afd2574e7a546c5e7ab61231ca543`), cập nhật `dist/version.json` và `dist/SHA256SUMS.txt`. Post-package smoke test trong staging độc lập (`C:\Temp\test_staging_v195`) vượt qua hoàn toàn.
+- **Tài liệu & Đồng bộ**: Đồng bộ `v1.9.5` trên `extract_mfg_logs.py`, `module/config.py`, `Chay_Tool_Log.bat`, `build.bat`, `web/package.json`, `ABOUT.txt`, `README.md`, `USERGUIDE.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`. Dữ liệu cấu hình `config.json` và `docs/PLAN_BRIDGE_EOCD_CONSOLIDATION_v190.md` được bảo toàn.

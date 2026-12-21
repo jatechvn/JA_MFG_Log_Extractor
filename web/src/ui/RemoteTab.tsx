@@ -13,12 +13,21 @@ import { Lang, t } from '../i18n/translations';
 import { applyStationPick, previewIpList, previewSnList } from '../utils/rangeParser';
 import { smoothScrollToElement } from '../utils/smoothScroll';
 import { isEditableTarget, matchesTokens } from '../utils/shortcuts';
-import { StationMapGrid, StationPickMode } from './StationMapGrid';
+import { StationMapGrid, StationMapKind, StationPickMode } from './StationMapGrid';
 import { Clipboard, Cloud, Download, Minus, Play, Plus, Search, Trash2, X } from './Icons';
 
 const REMOTE_PREFS_KEY = 'ja_remote_prefs_v1';
 const REMOTE_RESULTS_KEY = 'ja_remote_results_v1';
+const STATION_MAP_KIND_KEY = 'ja_station_map_kind_v1';
 const MAX_SESSION_JSON_BYTES = 512 * 1024;
+
+function loadStationMapKind(): StationMapKind {
+  try {
+    return localStorage.getItem(STATION_MAP_KIND_KEY) === 'bft' ? 'bft' : 'ctp';
+  } catch {
+    return 'ctp';
+  }
+}
 
 const RECENT_LIMIT_OPTIONS = [5, 10, 15, 20, 30] as const;
 
@@ -178,6 +187,7 @@ export function RemoteTab({
   const [diagnose, setDiagnose] = useState(initPrefs.diagnose);
   const [keepZip, setKeepZip] = useState(initPrefs.keepZip);
   const [recentLimit, setRecentLimit] = useState(initPrefs.recentLimit);
+  const [mapKind, setMapKind] = useState<StationMapKind>(loadStationMapKind);
   const [showHidden, setShowHidden] = useState(false);
 
   const [batchRes, setBatchRes] = useState<RemoteBatchSearchResponse | null>(initSavedRes.batchRes);
@@ -281,6 +291,14 @@ export function RemoteTab({
     }
   }, [batchRes, selectedKeys, results]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(STATION_MAP_KIND_KEY, mapKind);
+    } catch {
+      // ignore storage errors
+    }
+  }, [mapKind]);
+
   const ipPrefix = stations?.ip_prefix || '172.19';
   const octet3 = stations?.octet3 || '116';
 
@@ -305,6 +323,35 @@ export function RemoteTab({
     }
     return { activeIps: aSet, otherIps: oSet };
   }, [rowPreviews, activeRowId]);
+
+  const { ctpSelectedCount, bftSelectedCount } = useMemo(() => {
+    const ctpIps = new Set<string>();
+    const bftIps = new Set<string>();
+    if (stations) {
+      for (const ln of stations.lines) {
+        for (const pair of ln.rows) {
+          for (const slot of pair) {
+            if (slot) ctpIps.add(`${stations.ip_prefix}.${stations.octet3}.${slot[0]}`);
+          }
+        }
+      }
+      for (const ln of stations.bft_lines || []) {
+        for (const pair of ln.rows) {
+          for (const slot of pair) {
+            if (slot) bftIps.add(`${stations.ip_prefix}.${stations.octet3}.${slot[0]}`);
+          }
+        }
+      }
+    }
+    const allSelected = new Set<string>([...activeIps, ...otherIps]);
+    let ctpCount = 0;
+    let bftCount = 0;
+    for (const ip of allSelected) {
+      if (ctpIps.has(ip)) ctpCount += 1;
+      else if (bftIps.has(ip)) bftCount += 1;
+    }
+    return { ctpSelectedCount: ctpCount, bftSelectedCount: bftCount };
+  }, [stations, activeIps, otherIps]);
 
   const updateRow = (id: string, patch: Partial<Pick<RemoteTargetRow, 'ip' | 'sn'>>) => {
     onChangeRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -791,27 +838,64 @@ export function RemoteTab({
   return (
     <div className="remote-layout">
       <div className="glass-card stack">
-        <div className="row-between">
-          <h3 className="section-title" style={{ margin: 0 }}>{t(lang, 'stationMap')}</h3>
+        <div className="row-between" style={{ gap: 6 }}>
+          <h3 className="section-title" style={{ margin: 0 }}>
+            {mapKind === 'bft' ? t(lang, 'bftMapTitle') : t(lang, 'stationMap')}
+          </h3>
           <span className="pill pill-info mono">
-            {stations ? `${stations.active_stations}/${stations.total_stations}` : '...'}
+            {stations
+              ? mapKind === 'bft'
+                ? `${stations.bft_active_stations ?? 0}/${stations.bft_total_stations ?? 0}`
+                : `${stations.active_stations}/${stations.total_stations}`
+              : '...'}
           </span>
+        </div>
+        <div className="map-switcher" role="tablist" aria-label={t(lang, 'stationMap')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mapKind === 'ctp'}
+            className={`map-switch-btn ${mapKind === 'ctp' ? 'active' : ''}`}
+            onClick={() => setMapKind('ctp')}
+          >
+            <span>{t(lang, 'mapTabCtp')}</span>
+            {ctpSelectedCount > 0 && <span className="map-switch-dot">{ctpSelectedCount}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mapKind === 'bft'}
+            className={`map-switch-btn ${mapKind === 'bft' ? 'active' : ''}`}
+            onClick={() => setMapKind('bft')}
+          >
+            <span>{t(lang, 'mapTabBft')}</span>
+            {bftSelectedCount > 0 && <span className="map-switch-dot">{bftSelectedCount}</span>}
+          </button>
         </div>
         <StationMapGrid
           lang={lang}
+          mapKind={mapKind}
           stations={stations}
           activeIps={activeIps}
           otherIps={otherIps}
           onSelectStation={handleSelectStation}
         />
         <div className="muted" style={{ fontSize: '0.72rem' }}>{t(lang, 'mapHint')}</div>
-        <div className="row muted" style={{ fontSize: '0.73rem', flexWrap: 'wrap' }}>
-          <span className="pill st-green">Active</span>
-          <span className="pill st-amber">Line 1/2</span>
-          <span className="pill st-pink">Special</span>
-          <span className="pill st-blue">JUNO / Reserved</span>
-          <span className="pill st-dim">Wait / Inactive</span>
-        </div>
+        {mapKind === 'bft' ? (
+          <div className="row muted" style={{ fontSize: '0.73rem', flexWrap: 'wrap' }}>
+            <span className="pill st-cyan">{t(lang, 'bftLegendActive')}</span>
+            <span className="pill st-dim">{t(lang, 'bftLegendGap')}</span>
+            <span className="pill pill-muted mono">172.19.116.11–.55</span>
+          </div>
+        ) : (
+          <div className="row muted" style={{ fontSize: '0.73rem', flexWrap: 'wrap' }}>
+            <span className="pill st-green">Active</span>
+            <span className="pill st-amber">Line 1/2</span>
+            <span className="pill st-pink">Special</span>
+            <span className="pill st-blue">JUNO / Reserved</span>
+            <span className="pill st-dim">Wait / Inactive</span>
+          </div>
+        )}
       </div>
 
       <div className="stack">

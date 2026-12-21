@@ -127,6 +127,9 @@ class WebBackendApiTests(unittest.TestCase):
         self.assertEqual(len(stations["lines"]), 5)
         self.assertEqual(stations["total_stations"], 82)
         self.assertEqual(stations["active_stations"], 54)
+        self.assertEqual(stations["bft_total_stations"], 40)
+        self.assertEqual(stations["bft_active_stations"], 40)
+        self.assertEqual(len(stations["bft_lines"]), 2)
 
         st, catalog = _http_json(f"{self.base_url}/api/system/catalog")
         self.assertEqual(st, 200)

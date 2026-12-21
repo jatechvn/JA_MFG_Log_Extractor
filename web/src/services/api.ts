@@ -67,14 +67,20 @@ export interface HealthInfo {
   downloads_dir: string;
 }
 
+export type StationSlot = [number, string] | null;
+
 export interface StationLine {
   name: string;
   code?: string;
+  line_group?: string;
+  map_group?: 'ctp' | 'bft';
   waiting?: boolean;
   standalone?: boolean;
   baseline_octet?: number;
   active_Summary: string;
-  rows: Array<[[number, string], [number, string]]>;
+  row_labels?: string[];
+  absent_notes?: Record<string, string>;
+  rows: Array<[StationSlot, StationSlot]>;
 }
 
 export interface StationsPayload {
@@ -83,6 +89,9 @@ export interface StationsPayload {
   total_stations: number;
   active_stations: number;
   lines: StationLine[];
+  bft_total_stations?: number;
+  bft_active_stations?: number;
+  bft_lines?: StationLine[];
 }
 
 export interface CatalogItem {

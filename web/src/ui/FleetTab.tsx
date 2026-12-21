@@ -66,6 +66,7 @@ const SCOPES = [
   { id: 'line2', label: 'Line 2' },
   { id: 'line1', label: 'Line 1' },
   { id: 'juno', label: 'JUNO' },
+  { id: 'bft', label: 'BFT (Line 6)' },
   { id: 'line4', label: 'Line 4 (Wait)' },
 ];
 

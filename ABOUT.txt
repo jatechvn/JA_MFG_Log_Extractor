@@ -3,7 +3,7 @@ CÔNG CỤ TRÍCH XUẤT LOG TỰ ĐỘNG MFG (IO, CHASSIS & PSU UNITS)
 ================================================================================
 Tên dự án      : JA_MFG_Log_Extractor
 Tên ứng dụng   : Manufacturing Log Extractor (Web UI & Headless CLI — IO, IOM, Chassis, Fan, PSU & HPE MSA 2070)
-Phiên bản      : 1.9.4
+Phiên bản      : 1.9.5
 Ngày phát hành : 2026-12-21
 Bản quyền      : (C) 2026 JA-Tech System / Foxconn CESBG Vietnam
 
@@ -16,8 +16,17 @@ W47DG/7PNTN/F8JVR, Fan 5U 11JVX, PSU 2U DYJW5 & PSU 5U 0R4C4, cùng toàn bộ h
 HPE MSA 2070 / JBOD: P61070-001, P61071-001, P61073-001, P71558-001, S1H41-62001,
 S1H42-62001, S1H44-62001, S1H47-62001, S1H48-62001, S1H54-62001, S1H55-62001, S3T80-62001).
 
-TÍNH NỔI BẬT (v1.9.4):
-1. Bộ lọc kết quả tìm kiếm, tự động tick dòng đầu & Hệ thống phím tắt nhanh:
+TÍNH NỔI BẬT (v1.9.5):
+1. Bản đồ trạm BFT Line 6 (`bft-line-map`, 40 hosts `.11–.55`):
+   - Bổ sung `BFT_STATION_LINES` (2 khối cột `R01–R11` [21] và `R12–R22` [19], tự đánh dấu
+     ô khuyết `.47 / fvnmbft37` & `.49 / fvnmbft39`), `get_bft_station_lookup()`, phạm vi quét
+     `bft`/`bft6`/`line6`/`l6`/`bft-line6` (40 IP) trong `resolve_fleet_target_ips()`.
+   - Sửa `parse_testhost_to_ip()` áp dụng quy tắc `+10` cho hostname BFT ngắn (`fvnmbft01 -> .11`,
+     `fvnmbft45 -> .55`, `bft25 -> .35`), giữ nguyên `fvnmbft11611 -> .11`.
+   - Mở rộng `GET /api/system/stations` thêm `bft_lines` / `bft_total_stations` / `bft_active_stations`.
+   - Web UI thêm bộ chuyển tab `CTP (L1–4) | BFT Line 6` (lưu `localStorage`, hiện chấm đếm IP
+     ở tab còn lại), nút chọn nhanh scope `BFT (Line 6)` trong `FleetTab` và phủ đủ `VI/EN/ZH`.
+2. Kế thừa Search Filter, Phím tắt nhanh, Recent Log Scan (`--recent`), CloudMES & Tải ZIP:
    - Thanh lọc tức thì client-side đa từ khóa AND (`matchesTokens`) ngay trong khối kết quả
      `RemoteTab` & `FleetTab` kèm bộ đếm `X / Y`, nút xóa nhanh `×` (`Esc`), `Select all` chỉ
      chọn dòng đang hiển thị, gõ lọc có kết quả → tự tick dòng đầu tiên, `Enter` gọi Extract.

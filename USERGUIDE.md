@@ -1,6 +1,13 @@
-# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.9.4
+# Hướng dẫn sử dụng JA_MFG_Log_Extractor v1.9.5
 
 Tài liệu hướng dẫn chi tiết các thao tác vận hành, cấu hình kết nối từ xa (Indirect Bridge) và sử dụng công cụ **JA_MFG_Log_Extractor** dành cho kỹ sư kiểm thử (TE), kỹ sư sản xuất (PE), kỹ sư phân tích lỗi (FA) và nhân viên vận hành trạm test.
+
+### Thao tác mới trong v1.9.5
+
+- **Bản đồ trạm BFT Line 6 (`bft-line-map`, 40 hosts `.11–.55`)**:
+  - Trên **RemoteTab** & **FleetTab**, dùng bộ chuyển **`CTP (L1–4) | BFT Line 6`** (lưu `localStorage`, hiện chấm đếm IP đã chọn ở tab còn lại) để xem và chọn nhanh các trạm BFT (`R01–R11` | `R12–R22`, hiển thị `bftNN` + `.oct4`, hỗ trợ Click / `Ctrl+Click` / `Shift+Click`).
+  - Trong **FleetTab**, thêm nút chọn nhanh scope **`BFT (Line 6)`** (40 IP, tự bỏ qua `.18/.19/.20`, `.47`, `.49`); CLI hỗ trợ `--fleet-scan bft` / `bft6` / `line6` / `l6` / `bft-line6`.
+  - Hỗ trợ quy tắc ánh xạ `+10` cho hostname BFT ngắn (`fvnmbft01 -> .11`, `fvnmbft11 -> .21`, `fvnmbft45 -> .55`, `bft25 -> .35`).
 
 ### Thao tác mới trong v1.9.4
 

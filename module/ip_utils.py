@@ -108,8 +108,115 @@ STATION_LINES: List[Dict[str, Any]] = [
 ]
 
 
-def get_station_lookup(ip_prefix: Optional[str] = None, octet3: str = DEFAULT_STATION_OCTET3) -> Dict[int, Dict[str, Any]]:
-    """Trả về bảng tra cứu nhanh theo octet thứ 4 (101..199) trong sơ đồ 82 trạm test."""
+# Sơ đồ BFT Line 6 (Mainboard Function Test) theo chuẩn thực tế (bft-line-map — 40 trạm):
+# Dải IP: 172.19.116.11 ~ .55; công thức hostname: fvnmbft<NN> với NN = octet4 - 10 (2 chữ số).
+# Trạm khuyết: .47 (fvnmbft37) và .49 (fvnmbft39); bỏ qua .18/.19/.20 (không tồn tại trong inventory).
+BFT_ABSENT_OCTETS: Dict[int, str] = {
+    47: "fvnmbft37",
+    49: "fvnmbft39",
+}
+
+BFT_STATION_LINES: List[Dict[str, Any]] = [
+    {
+        "code": "BFT-A",
+        "name": "BFT L6 (R01–R11)",
+        "line_group": "BFT Line 6",
+        "map_group": "bft",
+        "waiting": False,
+        "standalone": False,
+        "active_Summary": "21/21",
+        "row_labels": ["R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08", "R09", "R10", "R11"],
+        "rows": [
+            ((11, "cyan"), (12, "cyan")),
+            ((13, "cyan"), (14, "cyan")),
+            ((15, "cyan"), (16, "cyan")),
+            ((17, "cyan"), None),
+            ((21, "cyan"), (22, "cyan")),
+            ((23, "cyan"), (24, "cyan")),
+            ((25, "cyan"), (26, "cyan")),
+            ((27, "cyan"), (28, "cyan")),
+            ((29, "cyan"), (30, "cyan")),
+            ((31, "cyan"), (32, "cyan")),
+            ((33, "cyan"), (34, "cyan")),
+        ],
+    },
+    {
+        "code": "BFT-B",
+        "name": "BFT L6 (R12–R22)",
+        "line_group": "BFT Line 6",
+        "map_group": "bft",
+        "waiting": False,
+        "standalone": False,
+        "active_Summary": "19/19",
+        "row_labels": ["R12", "R13", "R14", "R15", "R16", "R17", "R18", "R19", "R20", "R21", "R22"],
+        "absent_notes": {
+            "R18-A": ".47 (fvnmbft37) absent",
+            "R19-B": ".49 (fvnmbft39) absent",
+        },
+        "rows": [
+            ((35, "cyan"), (36, "cyan")),
+            ((37, "cyan"), (38, "cyan")),
+            ((39, "cyan"), (40, "cyan")),
+            ((41, "cyan"), (42, "cyan")),
+            ((43, "cyan"), (44, "cyan")),
+            ((45, "cyan"), (46, "cyan")),
+            (None, (48, "cyan")),
+            ((50, "cyan"), None),
+            ((51, "cyan"), (52, "cyan")),
+            ((53, "cyan"), (54, "cyan")),
+            ((55, "cyan"), None),
+        ],
+    },
+]
+
+
+def get_bft_station_lookup(
+    ip_prefix: Optional[str] = None,
+    octet3: str = DEFAULT_STATION_OCTET3,
+) -> Dict[int, Dict[str, Any]]:
+    """Trả về bảng tra cứu nhanh 40 trạm BFT Line 6 theo octet thứ 4 (11..55)."""
+    if ip_prefix is None:
+        from . import config
+        ip_prefix = config.DEFAULT_IP_PREFIX
+    lookup: Dict[int, Dict[str, Any]] = {}
+    for block_idx, line_info in enumerate(BFT_STATION_LINES):
+        row_labels = line_info.get("row_labels") or []
+        for row_idx, pair in enumerate(line_info["rows"]):
+            row_label = row_labels[row_idx] if row_idx < len(row_labels) else f"R{row_idx + 1:02d}"
+            for sub_col_idx, slot in enumerate(pair):
+                if slot is None:
+                    continue
+                oct4, style = slot
+                bft_num = oct4 - 10
+                lookup[oct4] = {
+                    "octet": oct4,
+                    "station_code": f"fvnmbft{bft_num:02d}",
+                    "short_name": f"bft{bft_num:02d}",
+                    "full_ip": f"{ip_prefix}.{octet3}.{oct4}",
+                    "line": "BFT Line 6",
+                    "code": "BFT",
+                    "map_group": "bft",
+                    "row_label": f"{row_label}-{'A' if sub_col_idx == 0 else 'B'}",
+                    "waiting": False,
+                    "standalone": False,
+                    "baseline": False,
+                    "line_summary": "40/40",
+                    "style": style,
+                    "active": style != "dim",
+                    "line_idx": block_idx,
+                    "row_idx": row_idx,
+                    "sub_col_idx": sub_col_idx,
+                    "grid_col": block_idx * 2 + sub_col_idx,
+                }
+    return lookup
+
+
+def get_station_lookup(
+    ip_prefix: Optional[str] = None,
+    octet3: str = DEFAULT_STATION_OCTET3,
+    include_bft: bool = False,
+) -> Dict[int, Dict[str, Any]]:
+    """Trả về bảng tra cứu nhanh theo octet thứ 4 (101..199 CTP; tùy chọn gộp 11..55 BFT)."""
     if ip_prefix is None:
         from . import config
         ip_prefix = config.DEFAULT_IP_PREFIX
@@ -128,6 +235,7 @@ def get_station_lookup(ip_prefix: Optional[str] = None, octet3: str = DEFAULT_ST
                     "full_ip": f"{ip_prefix}.{octet3}.{oct4}",
                     "line": line_name,
                     "code": line_code,
+                    "map_group": "ctp",
                     "waiting": waiting,
                     "standalone": standalone,
                     "baseline": oct4 == 188,
@@ -139,11 +247,13 @@ def get_station_lookup(ip_prefix: Optional[str] = None, octet3: str = DEFAULT_ST
                     "sub_col_idx": sub_col_idx,
                     "grid_col": line_idx * 2 + sub_col_idx,
                 }
+    if include_bft:
+        lookup.update(get_bft_station_lookup(ip_prefix=ip_prefix, octet3=octet3))
     return lookup
 
 
 def get_station_line_info(ip_or_raw: str, ip_prefix: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """Tra cứu thông tin Line (Line 1 / Line 2 / Line 3) của một địa chỉ IP nếu thuộc sơ đồ."""
+    """Tra cứu thông tin Line (CTP Line 1–4 / JUNO / BFT Line 6) của một địa chỉ IP nếu thuộc sơ đồ."""
     if ip_prefix is None:
         from . import config
         ip_prefix = config.DEFAULT_IP_PREFIX
@@ -155,7 +265,7 @@ def get_station_line_info(ip_or_raw: str, ip_prefix: Optional[str] = None) -> Op
     if len(parts) == 4 and f"{parts[0]}.{parts[1]}" == ip_prefix and parts[2] == DEFAULT_STATION_OCTET3:
         try:
             oct4 = int(parts[3])
-            return get_station_lookup(ip_prefix=ip_prefix).get(oct4)
+            return get_station_lookup(ip_prefix=ip_prefix, include_bft=True).get(oct4)
         except ValueError:
             return None
     return None
@@ -279,6 +389,7 @@ def expand_ip_list(
 
 _IPV4_EXTRACT_RE = re.compile(r"(?<!\d)(\d{1,3}(?:\.\d{1,3}){3})(?!\d)")
 _HOST_FULL_OCTETS_RE = re.compile(r"^[a-z_-]+(\d{4,6})$")
+_BFT_SHORT_HOST_RE = re.compile(r"^(?:fvnmbft|bft)[a-z_-]*(\d{1,2})$")
 _HOST_SHORT_OCTET_RE = re.compile(
     r"^(?:vnmctp|fvnmbft|ctp|bft|host|stn|station)[a-z_-]*(\d{1,3})$"
 )
@@ -294,7 +405,8 @@ def parse_testhost_to_ip(
     Hỗ trợ:
     - IPv4 trực tiếp hoặc trong đường dẫn UNC/URL (VD: '172.19.116.188', '\\\\172.19.116.188\\logs\\a.zip')
     - Hostname xưởng kèm 4-6 chữ số cuối (VD: 'vnmctp116188' -> '172.19.116.188', 'fvnmbft11611' -> '172.19.116.11', 'vnmctp11699' -> '172.19.116.99')
-    - Hostname xưởng kèm 1-3 chữ số cuối (VD: 'vnmctp188' -> '172.19.116.188', 'fvnmbft11' -> '172.19.116.11')
+    - Hostname BFT ngắn quy tắc +10 (VD: 'fvnmbft01' -> '172.19.116.11', 'fvnmbft11' -> '172.19.116.21', 'fvnmbft45' -> '172.19.116.55')
+    - Hostname CTP/khác kèm 1-3 chữ số cuối (VD: 'vnmctp188' -> '172.19.116.188')
     - Chuỗi số rút gọn ('116.188', '116188', '.188', '188')
     """
     if not raw_host or not str(raw_host).strip():
@@ -334,7 +446,15 @@ def parse_testhost_to_ip(
             if 0 <= o3 <= 255 and 1 <= o4 <= 254:
                 return f"{ip_prefix}.{o3}.{o4}"
 
-    # 4. Hostname tiền tố xưởng + 1..3 chữ số cuối (vd vnmctp188, fvnmbft11)
+    # 4a. Hostname BFT ngắn fvnmbft01..45 / bft01..45 -> octet4 = NN + 10 (bft-line-map)
+    m_bft = _BFT_SHORT_HOST_RE.match(token)
+    if m_bft:
+        bft_num = int(m_bft.group(1))
+        o4 = bft_num + 10
+        if 1 <= o4 <= 254:
+            return f"{ip_prefix}.{default_octet3}.{o4}"
+
+    # 4b. Hostname tiền tố xưởng + 1..3 chữ số cuối (vd vnmctp188)
     m_short = _HOST_SHORT_OCTET_RE.match(token)
     if m_short:
         o4 = int(m_short.group(1))

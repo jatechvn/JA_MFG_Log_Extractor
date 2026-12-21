@@ -12,7 +12,7 @@ from contextlib import redirect_stdout
 
 import extract_mfg_logs as app
 from module import config as m_config
-from module.ip_utils import expand_ip, get_station_line_info, get_station_lookup, normalize_ip
+from module.ip_utils import expand_ip, get_bft_station_lookup, get_station_line_info, get_station_lookup, normalize_ip
 from module.local_config import DEFAULT_SETTINGS, load_local_config
 from module.log_finder import (
     RemoteLogEntry,
@@ -167,6 +167,22 @@ class SmartUpgradeFeaturesTest(unittest.TestCase):
         self.assertEqual(get_station_line_info("101")["line"], "Line 4")
         self.assertEqual(get_station_line_info("161")["line"], "JUNO")
         self.assertEqual(get_station_line_info("162")["line"], "JUNO")
+
+        # BFT Line 6 (40 stations, +10 hostname rule, absent .47/.49)
+        bft_lookup = get_bft_station_lookup()
+        self.assertEqual(len(bft_lookup), 40)
+        self.assertNotIn(47, bft_lookup)
+        self.assertNotIn(49, bft_lookup)
+        self.assertNotIn(18, bft_lookup)
+        self.assertEqual(bft_lookup[11]["station_code"], "fvnmbft01")
+        self.assertEqual(bft_lookup[21]["station_code"], "fvnmbft11")
+        self.assertEqual(bft_lookup[55]["station_code"], "fvnmbft45")
+        self.assertEqual(len(get_station_lookup(include_bft=True)), 122)
+        self.assertEqual(get_station_line_info("11")["line"], "BFT Line 6")
+        self.assertEqual(get_station_line_info("11")["station_code"], "fvnmbft01")
+        self.assertEqual(get_station_line_info("55")["line"], "BFT Line 6")
+        self.assertIsNone(get_station_line_info("47"))
+        self.assertIsNone(get_station_line_info("49"))
 
         # Clipboard IP & SN detection
         self.assertEqual(detect_clipboard_ip("116.174"), "172.19.116.174")

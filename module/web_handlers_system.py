@@ -9,7 +9,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import config as m_config
-from .ip_utils import DEFAULT_STATION_OCTET3, STATION_LINES, get_station_lookup
+from .ip_utils import (
+    BFT_STATION_LINES,
+    DEFAULT_STATION_OCTET3,
+    STATION_LINES,
+    get_bft_station_lookup,
+    get_station_lookup,
+)
 from .local_config import load_local_config
 from .log_io import get_default_downloads_dir, get_default_reports_dir
 from .parser_registry import SUPPORTED_PN_CATALOG
@@ -67,12 +73,17 @@ def handle_health(
 def handle_stations() -> Dict[str, Any]:
     lookup = get_station_lookup(ip_prefix=m_config.DEFAULT_IP_PREFIX, octet3=DEFAULT_STATION_OCTET3)
     active_count = sum(1 for item in lookup.values() if item["active"])
+    bft_lookup = get_bft_station_lookup(ip_prefix=m_config.DEFAULT_IP_PREFIX, octet3=DEFAULT_STATION_OCTET3)
+    bft_active_count = sum(1 for item in bft_lookup.values() if item["active"])
     return {
         "ip_prefix": m_config.DEFAULT_IP_PREFIX,
         "octet3": DEFAULT_STATION_OCTET3,
         "total_stations": len(lookup),
         "active_stations": active_count,
         "lines": STATION_LINES,
+        "bft_total_stations": len(bft_lookup),
+        "bft_active_stations": bft_active_count,
+        "bft_lines": BFT_STATION_LINES,
     }
 
 

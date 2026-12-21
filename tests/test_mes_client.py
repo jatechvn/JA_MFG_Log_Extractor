@@ -27,7 +27,11 @@ class TestHostToIpMapping(unittest.TestCase):
         self.assertEqual(parse_testhost_to_ip("VNMCTP116188", ip_prefix="172.19"), "172.19.116.188")
         self.assertEqual(parse_testhost_to_ip("vnmctp188", ip_prefix="172.19"), "172.19.116.188")
         self.assertEqual(parse_testhost_to_ip("fvnmbft11611", ip_prefix="172.19"), "172.19.116.11")
-        self.assertEqual(parse_testhost_to_ip("fvnmbft11", ip_prefix="172.19"), "172.19.116.11")
+        self.assertEqual(parse_testhost_to_ip("fvnmbft01", ip_prefix="172.19"), "172.19.116.11")
+        self.assertEqual(parse_testhost_to_ip("fvnmbft07", ip_prefix="172.19"), "172.19.116.17")
+        self.assertEqual(parse_testhost_to_ip("fvnmbft11", ip_prefix="172.19"), "172.19.116.21")
+        self.assertEqual(parse_testhost_to_ip("fvnmbft45", ip_prefix="172.19"), "172.19.116.55")
+        self.assertEqual(parse_testhost_to_ip("bft25", ip_prefix="172.19"), "172.19.116.35")
         self.assertEqual(parse_testhost_to_ip("vnmctp11699", ip_prefix="172.19"), "172.19.116.99")
         self.assertEqual(parse_testhost_to_ip("172.19.116.174", ip_prefix="172.19"), "172.19.116.174")
         self.assertEqual(

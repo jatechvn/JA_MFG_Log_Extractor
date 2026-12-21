@@ -16,7 +16,13 @@ import paramiko
 from . import config
 from .bridge import BridgeSessionPool, BridgeSettings, should_use_bridge
 from .exceptions import RemoteCommandError, SshConnectionError
-from .ip_utils import DEFAULT_STATION_OCTET3, STATION_LINES, expand_ip, get_station_line_info
+from .ip_utils import (
+    BFT_STATION_LINES,
+    DEFAULT_STATION_OCTET3,
+    STATION_LINES,
+    expand_ip,
+    get_station_line_info,
+)
 from .log_finder import (
     RemoteLogEntry,
     apply_smart_log_filter,
@@ -100,6 +106,8 @@ class FilteredFleetResult:
 
 def _short_line_code(line_label: str) -> str:
     low = (line_label or "").lower()
+    if "bft" in low:
+        return "BFT"
     if "juno" in low:
         return "JN"
     m = re.search(r"(\d+)", line_label or "")
@@ -110,6 +118,18 @@ def _make_host_badge(ip: str, line_label: str) -> str:
     oct4 = ip.rsplit(".", 1)[-1] if "." in ip else ip
     code = _short_line_code(line_label)
     return f"{code} .{oct4}"
+
+
+def _collect_bft_ips(ip_prefix: str) -> List[str]:
+    ips: List[str] = []
+    for block in BFT_STATION_LINES:
+        for pair in block["rows"]:
+            for slot in pair:
+                if slot is None:
+                    continue
+                oct4, _style = slot
+                ips.append(f"{ip_prefix}.{DEFAULT_STATION_OCTET3}.{oct4}")
+    return ips
 
 
 def _collect_line_ips(line_name: str, ip_prefix: str, include_inactive: bool = False) -> List[str]:
@@ -197,6 +217,10 @@ def resolve_fleet_target_ips(
         )
         return list(dict.fromkeys(ips)), f"Line 1–3 tất cả ({len(ips)} trạm)"
 
+    if low in ("bft", "bft6", "line6", "l6", "bft-line6"):
+        ips = list(dict.fromkeys(_collect_bft_ips(ip_prefix)))
+        return ips, f"BFT Line 6 ({len(ips)} trạm)"
+
     if low in ("line1-4", "l1-4"):
         ips = (
             _collect_line_ips("Line 4", ip_prefix, include_inactive=True)
@@ -225,6 +249,8 @@ def resolve_fleet_target_ips(
             ips.extend(_collect_line_ips("Line 4", ip_prefix, include_inactive=True))
         elif tok_low == "juno":
             ips.extend(_collect_line_ips("JUNO", ip_prefix, include_inactive=True))
+        elif tok_low in ("bft", "bft6", "line6", "l6", "bft-line6"):
+            ips.extend(_collect_bft_ips(ip_prefix))
         elif "-" in tok or "~" in tok or ".." in tok:
             ips.extend(_expand_ip_range_token(tok, ip_prefix))
         else:
